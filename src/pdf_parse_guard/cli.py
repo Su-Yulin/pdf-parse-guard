@@ -5,11 +5,17 @@ import argparse
 import json
 from pathlib import Path
 
-from .adapters.docling_cli import build_docling_hint
+from .adapters.docling_cli import build_docling_hint, build_docling_python_snippet
 from .adapters.mineru_cli import build_mineru_hint
 from .compare import build_comparison_report, load_summary_items
 from .config import load_profile, write_profile_template
-from .probe import detect_pdf_profile, resolve_auto_engine
+from .probe import (
+    detect_pdf_profile,
+    export_sample_pdf,
+    pick_sample_pages,
+    resolve_docling_preset,
+    resolve_mineru_preset,
+)
 from .report import open_html_report, render_check_html
 from .rules.base import build_default_registry, compute_composite_grade
 from .rules.context import PageContext
@@ -49,13 +55,18 @@ def _cmd_probe(args: argparse.Namespace) -> int:
             prof["layer"] = args.layer
         if args.genre:
             prof["genre"] = args.genre
-        decision = resolve_auto_engine(prof, gp)
-        hint = (
-            build_docling_hint(pdf, prof)
-            if decision["engine"] == "docling"
-            else build_mineru_hint(pdf, decision)
-        )
-        results.append({"profile": prof, "routing": decision, "suggested_cli": hint})
+        if args.engine == "docling":
+            preset = resolve_docling_preset(prof, gp)
+            hint = build_docling_hint(pdf, preset)
+            py_snippet = build_docling_python_snippet(preset)
+        else:
+            preset = resolve_mineru_preset(prof, gp)
+            hint = build_mineru_hint(pdf, preset)
+            py_snippet = None
+        item = {"profile": prof, "preset": preset, "suggested_cli": hint}
+        if py_snippet:
+            item["python_options"] = py_snippet
+        results.append(item)
 
     if args.json:
         print(json.dumps(results if len(results) > 1 else results[0], indent=2, ensure_ascii=False))
@@ -63,13 +74,38 @@ def _cmd_probe(args: argparse.Namespace) -> int:
 
     for item in results:
         p = item["profile"]
-        d = item["routing"]
+        d = item["preset"]
         fw = ", ".join(p["font_warnings"]) or "OK"
         print(f"{p['file']} ({p['total_pages']}pp) | {p['lang']}/{p['layer']}/{p['genre']} | fonts={fw}")
-        print(f"  -> route: {d['label']} | {d['reason']}")
-        if d.get("alt"):
-            print(f"  -> alt:   {d['alt']}")
-        print(f"  -> cli:   {' '.join(item['suggested_cli'])}")
+        print(f"  -> preset: {d['label']} | {d['reason']}")
+        print(f"  -> cli:    {' '.join(item['suggested_cli'])}")
+        if item.get("python_options"):
+            print("  -> python (recommended for Docling #4082 safety):")
+            for line in item["python_options"].splitlines():
+                print(f"       {line}")
+    return 0
+
+
+def _cmd_sample(args: argparse.Namespace) -> int:
+    gp = load_profile(args.config)
+    pdf = Path(args.path).expanduser().resolve()
+    if not pdf.is_file():
+        raise SystemExit(f"PDF file not found: {pdf}")
+    picks = pick_sample_pages(pdf, profile=gp, limit=args.max_pages, genre_override=args.genre)
+    page_nos = [p["page_no"] for p in picks]
+    exported: str | None = None
+    if args.export_pdf:
+        exported = str(export_sample_pdf(pdf, page_nos, args.export_pdf))
+
+    if args.json:
+        print(json.dumps({"file": pdf.name, "pages": picks, "exported_pdf": exported}, indent=2, ensure_ascii=False))
+        return 0
+
+    print(f"Sample pages for {pdf.name} ({len(picks)} selected):")
+    for item in picks:
+        print(f"  P.{item['page_no']:<4}  {', '.join(item['reasons'])}")
+    if exported:
+        print(f"Exported mini-PDF: {exported}")
     return 0
 
 
@@ -143,14 +179,24 @@ def build_parser() -> argparse.ArgumentParser:
     p_rules = sub.add_parser("rules", help="List all registered QA rules.")
     p_rules.set_defaults(func=_cmd_rules)
 
-    p_probe = sub.add_parser("probe", help="Inspect PDF font health, layer, language, genre, and suggested engine route.")
+    p_probe = sub.add_parser("probe", help="Inspect PDF font health and output engine-specific preset parameters.")
     p_probe.add_argument("path", help="PDF file or directory.")
+    p_probe.add_argument("--engine", choices=["docling", "mineru"], required=True, help="Target engine (presets are strictly separated; no cross-engine routing).")
     p_probe.add_argument("--config", help="Optional TOML profile override.")
     p_probe.add_argument("--lang", choices=["en", "de", "zh", "multi"])
     p_probe.add_argument("--layer", choices=["native", "broken", "scan"])
     p_probe.add_argument("--genre", choices=["stem_textbook", "eng_handbook", "code_book", "slides", "dictionary", "general"])
     p_probe.add_argument("--json", action="store_true")
     p_probe.set_defaults(func=_cmd_probe)
+
+    p_sample = sub.add_parser("sample", help="Pick the riskiest representative pages for human spot-checking (zero heavy deps).")
+    p_sample.add_argument("path", help="PDF file path.")
+    p_sample.add_argument("--max-pages", type=int, default=6)
+    p_sample.add_argument("--genre", choices=["stem_textbook", "eng_handbook", "code_book", "slides", "dictionary", "general"], help="Override detected genre priority.")
+    p_sample.add_argument("--export-pdf", help="Optional path to slice selected pages into a lightweight mini-PDF.")
+    p_sample.add_argument("--config", help="Optional TOML profile override.")
+    p_sample.add_argument("--json", action="store_true")
+    p_sample.set_defaults(func=_cmd_sample)
 
     p_check = sub.add_parser("check", help="Run invariant QA rules on a parsed Markdown file.")
     p_check.add_argument("markdown", help="Path to parsed Markdown file.")

@@ -1,5 +1,8 @@
 # Default profile: quality-first (tuned for quality & stability, not raw speed).
 # Generate your own editable copy with:  pdf-parse-guard init -o my_profile.toml
+#
+# NOTE: Docling and MinerU presets are STRICTLY SEPARATED below.
+# pdf-parse-guard v0.1 does NOT auto-route across engines.
 
 name = "quality-first"
 description = "Quality- and stability-first defaults tuned on consumer hardware (non-speed-optimal baseline)."
@@ -11,27 +14,151 @@ bad_char_ratio_threshold = 0.02
 pua_ratio_threshold = 0.001
 landscape_ratio_threshold = 0.6
 
-[routing]
-# Whole-book single-engine recommendation (no bidirectional cross-routing).
-prefer_docling_for_de_ocr = true
-prefer_docling_for_general = true
+# Genre-driven spot-check priority (engine-agnostic, used by `pdf-parse-guard sample`).
+[sampling]
+max_font_hazard_pages = 2
+scan_samples = 40
 
-[routing.mineru_tiers]
-stem_textbook = "standard"
-eng_handbook = "advanced"
-code_book = "basic"
-slides = "standard"
-dictionary = "flash"
-general = "basic"
+[sampling.genre_priority]
+stem_textbook = ["toc", "formula", "table", "figure", "exercise", "text"]
+eng_handbook = ["toc", "table", "formula", "figure", "index", "text"]
+code_book = ["code", "formula", "table", "figure", "text"]
+slides = ["slide", "formula", "figure", "table", "text"]
+dictionary = ["entry", "toc", "index", "text"]
+general = ["toc", "figure", "table", "text"]
 
-[routing.mineru_scan_tiers]
-stem_textbook = "advanced"
-eng_handbook = "advanced"
-code_book = "basic"
-slides = "advanced"
-dictionary = "advanced"
-general = "standard"
+# ---------------------------------------------------------------------------
+# Docling preset matrix (languages x layers x genres)
+# ---------------------------------------------------------------------------
+[docling.common]
+pipeline = "standard"
+pdf_backend = "docling_parse"
+table_mode = "accurate"
+image_export_mode = "referenced"
+use_embedded_images = true
+images_scale = 2.0
+heading_hierarchy = true
 
+[docling.languages.de]
+ocr_engine = "rapidocr"
+ocr_lang = ["iso:de"]
+
+[docling.languages.zh]
+ocr_engine = "rapidocr"
+ocr_lang = ["ch"]
+
+[docling.languages.en]
+ocr_engine = "rapidocr"
+ocr_lang = ["en"]
+
+[docling.languages.multi]
+ocr_engine = "rapidocr"
+ocr_lang = ["latin"]
+
+[docling.layers.native]
+do_ocr = false
+ocr_mode = "default"
+replace_broken_text_layer = false
+
+[docling.layers.broken]
+do_ocr = true
+ocr_mode = "full_page"
+replace_broken_text_layer = true
+
+[docling.layers.scan]
+do_ocr = true
+ocr_mode = "full_page"
+replace_broken_text_layer = false
+
+[docling.genres.stem_textbook]
+do_table_structure = true
+do_formula_enrichment = true
+do_code_enrichment = false
+
+[docling.genres.eng_handbook]
+do_table_structure = true
+do_formula_enrichment = true
+do_code_enrichment = false
+
+[docling.genres.code_book]
+do_table_structure = true
+do_formula_enrichment = true
+do_code_enrichment = true
+
+[docling.genres.slides]
+do_table_structure = true
+do_formula_enrichment = true
+do_code_enrichment = false
+
+[docling.genres.dictionary]
+do_table_structure = false
+do_formula_enrichment = false
+do_code_enrichment = false
+
+[docling.genres.general]
+do_table_structure = true
+do_formula_enrichment = false
+do_code_enrichment = false
+
+# ---------------------------------------------------------------------------
+# MinerU preset matrix (layers x genres; optional scan_genres overrides)
+# ---------------------------------------------------------------------------
+[mineru.common]
+format = "zip"
+remote = false
+disable_image_analysis = false
+export_md = true
+export_middle_json = true
+
+[mineru.layers.native]
+ocr_mode = "txt"
+
+[mineru.layers.broken]
+ocr_mode = "ocr"
+
+[mineru.layers.scan]
+ocr_mode = "ocr"
+
+[mineru.genres.stem_textbook]
+tier = "standard"
+disable_image_analysis = false
+
+[mineru.genres.eng_handbook]
+tier = "advanced"
+disable_image_analysis = false
+
+[mineru.genres.code_book]
+tier = "basic"
+disable_image_analysis = false
+
+[mineru.genres.slides]
+tier = "standard"
+disable_image_analysis = false
+
+[mineru.genres.dictionary]
+tier = "flash"
+disable_image_analysis = true
+
+[mineru.genres.general]
+tier = "basic"
+disable_image_analysis = false
+
+# When layer == "scan", escalate tiers where validated for quality/stability:
+[mineru.scan_genres.stem_textbook]
+tier = "advanced"
+disable_image_analysis = false
+
+[mineru.scan_genres.dictionary]
+tier = "advanced"
+disable_image_analysis = false
+
+[mineru.scan_genres.general]
+tier = "standard"
+disable_image_analysis = false
+
+# ---------------------------------------------------------------------------
+# Element-level fallback crop & QA rule overrides
+# ---------------------------------------------------------------------------
 [fallback_crop]
 mode = "auto"          # auto | strict | off
 scale = 2.5

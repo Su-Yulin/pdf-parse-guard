@@ -183,96 +183,286 @@ def detect_pdf_profile(
     }
 
 
-def resolve_auto_engine(pdf_profile: dict[str, Any], guard_profile: GuardProfile | None = None) -> dict[str, Any]:
-    """Recommend a deterministic whole-book primary engine (no bidirectional cross-routing)."""
+def resolve_docling_preset(pdf_profile: dict[str, Any], guard_profile: GuardProfile | None = None) -> dict[str, Any]:
+    """Resolve Docling-only preset options (languages x layers x genres). No cross-engine routing."""
     gp = guard_profile or load_profile()
-    routing = gp.routing
-    tiers = routing.get("mineru_tiers") or {}
-    scan_tiers = routing.get("mineru_scan_tiers") or {}
+    cfg = gp.docling
+    common = cfg.get("common") or {}
+    lang = str(pdf_profile.get("lang", "en"))
+    layer = str(pdf_profile.get("layer", "native"))
+    genre = str(pdf_profile.get("genre", "stem_textbook"))
 
-    lang = pdf_profile.get("lang", "en")
-    layer = pdf_profile.get("layer", "native")
-    genre = pdf_profile.get("genre", "stem_textbook")
+    lang_cfg = (cfg.get("languages") or {}).get(lang) or (cfg.get("languages") or {}).get("en") or {}
+    layer_cfg = (cfg.get("layers") or {}).get(layer) or (cfg.get("layers") or {}).get("native") or {}
+    genre_cfg = (cfg.get("genres") or {}).get(genre) or (cfg.get("genres") or {}).get("stem_textbook") or {}
 
-    if routing.get("prefer_docling_for_de_ocr", True) and lang in ("de", "multi") and layer in ("scan", "broken"):
-        return {
-            "engine": "docling",
-            "tier": None,
-            "ocr_mode": "full_page",
-            "label": "docling",
-            "reason": "German/multilingual OCR route prefers Docling to avoid umlaut drop-offs.",
-            "alt": "Use element-level fallback_crop or single-page high-accuracy OCR if isolated equations fail.",
-        }
+    do_ocr = bool(layer_cfg.get("do_ocr", layer != "native"))
+    ocr_mode = str(layer_cfg.get("ocr_mode", "full_page" if layer != "native" else "default"))
+    replace_broken = bool(layer_cfg.get("replace_broken_text_layer", layer == "broken")) if do_ocr else False
+    ocr_lang = list(lang_cfg.get("ocr_lang", ["en"])) if do_ocr else []
 
-    ocr_mode = "ocr" if layer in ("scan", "broken") else "txt"
+    reason_parts = [f"lang={lang}", f"layer={layer}", f"genre={genre}"]
+    if layer == "broken":
+        note = "Broken/legacy font layer detected: constructor-level OcrMode.FULL_PAGE + replace_broken_text_layer=True (avoids Docling #4082)."
+    elif layer == "scan":
+        note = "Scanned PDF: full-page OCR enabled with language-specific RapidOCR pack."
+    else:
+        note = "Healthy native text layer: keep do_ocr=False to avoid unnecessary slowdown and score drops."
+
+    return {
+        "engine": "docling",
+        "label": f"docling({lang}/{layer}/{genre})",
+        "lang": lang,
+        "layer": layer,
+        "genre": genre,
+        "pipeline": str(common.get("pipeline", "standard")),
+        "pdf_backend": str(common.get("pdf_backend", "docling_parse")),
+        "table_mode": str(common.get("table_mode", "accurate")),
+        "images_scale": float(common.get("images_scale", 2.0)),
+        "heading_hierarchy": bool(common.get("heading_hierarchy", True)),
+        "do_ocr": do_ocr,
+        "ocr_engine": str(lang_cfg.get("ocr_engine", "rapidocr")) if do_ocr else None,
+        "ocr_lang": ocr_lang,
+        "ocr_mode": ocr_mode,
+        "replace_broken_text_layer": replace_broken,
+        "do_table_structure": bool(genre_cfg.get("do_table_structure", True)),
+        "do_formula_enrichment": bool(genre_cfg.get("do_formula_enrichment", False)),
+        "do_code_enrichment": bool(genre_cfg.get("do_code_enrichment", False)),
+        "reason": f"{', '.join(reason_parts)} — {note}",
+    }
+
+
+def resolve_mineru_preset(pdf_profile: dict[str, Any], guard_profile: GuardProfile | None = None) -> dict[str, Any]:
+    """Resolve MinerU-only preset options (layers x genres, with scan overrides). No cross-engine routing."""
+    gp = guard_profile or load_profile()
+    cfg = gp.mineru
+    common = cfg.get("common") or {}
+    lang = str(pdf_profile.get("lang", "en"))
+    layer = str(pdf_profile.get("layer", "native"))
+    genre = str(pdf_profile.get("genre", "stem_textbook"))
+
+    layer_cfg = (cfg.get("layers") or {}).get(layer) or {}
+    genre_cfg = (cfg.get("genres") or {}).get(genre) or {}
+    if layer == "scan":
+        scan_override = (cfg.get("scan_genres") or {}).get(genre)
+        if scan_override:
+            genre_cfg = scan_override
+
+    tier = str(genre_cfg.get("tier", "standard"))
+    ocr_mode = str(layer_cfg.get("ocr_mode", "ocr" if layer in ("scan", "broken") else "txt"))
+    disable_img = bool(genre_cfg.get("disable_image_analysis", common.get("disable_image_analysis", False)))
+
     if genre == "eng_handbook":
-        tier = str((scan_tiers if layer == "scan" else tiers).get(genre, "advanced"))
-        return {
-            "engine": "mineru",
-            "tier": tier,
-            "ocr_mode": ocr_mode,
-            "label": f"mineru({tier}/{ocr_mode})",
-            "reason": "Engineering handbooks often contain dense nested fractions inside tables.",
-            "alt": None,
-        }
-    if genre in ("stem_textbook", "slides"):
-        tier = str((scan_tiers if layer == "scan" else tiers).get(genre, "advanced" if layer == "scan" else "standard"))
-        reason = (
-            "Scanned STEM textbook/slides route to a higher-accuracy tier with OCR enabled."
-            if layer == "scan"
-            else "Balanced default tier: stable outline/TOC extraction with strong math accuracy."
-        )
-        return {
-            "engine": "mineru",
-            "tier": tier,
-            "ocr_mode": ocr_mode,
-            "label": f"mineru({tier}/{ocr_mode})",
-            "reason": reason,
-            "alt": "Promote isolated difficult pages manually if needed.",
-        }
-    if genre == "code_book":
-        tier = str((scan_tiers if layer == "scan" else tiers).get(genre, "basic"))
-        return {
-            "engine": "mineru",
-            "tier": tier,
-            "ocr_mode": ocr_mode,
-            "label": f"mineru({tier}/{ocr_mode})",
-            "reason": "Preserves fenced code blocks and indentation cleanly with lower overhead.",
-            "alt": "Choose Docling if you prefer stricter language tags on code fences.",
-        }
-    if genre == "dictionary":
-        tier = str((scan_tiers if layer == "scan" else tiers).get(genre, "advanced" if layer in ("scan", "broken") else "flash"))
-        reason = (
-            "Scanned/broken dictionary prefers advanced tier with OCR to reduce single-column table collapse."
-            if layer in ("scan", "broken")
-            else "Healthy native dictionary runs cleanly and much faster on the lightweight tier."
-        )
-        return {
-            "engine": "mineru",
-            "tier": tier,
-            "ocr_mode": ocr_mode,
-            "label": f"mineru({tier}/{ocr_mode})",
-            "reason": reason,
-            "alt": None,
-        }
-    if routing.get("prefer_docling_for_general", True):
-        return {
-            "engine": "docling",
-            "tier": None,
-            "ocr_mode": "default" if layer == "native" else "full_page",
-            "label": "docling",
-            "reason": "General documents default to Docling (preserves headers/footers and exposes native confidence scores).",
-            "alt": "Use MinerU if parsing throughput is prioritized.",
-        }
-    tier = str(tiers.get("general", "basic"))
+        note = "Engineering handbooks often contain dense nested fractions inside tables; advanced tier preserves denominators better."
+    elif genre == "code_book":
+        note = "Basic tier preserves code fences and indentation cleanly with lower overhead."
+    elif genre == "dictionary" and layer == "native":
+        note = "Healthy native dictionary runs cleanly and much faster on flash tier with image analysis disabled."
+    elif genre == "dictionary":
+        note = "Scanned/broken dictionary escalates to advanced + ocr to avoid single-column collapse."
+    elif layer == "scan" and genre in ("stem_textbook", "general"):
+        note = f"Scanned {genre} escalates tier to {tier} with ocr_mode=ocr."
+    elif layer == "broken":
+        note = "Broken/legacy font layer detected: force ocr_mode=ocr to bypass missing /ToUnicode mappings."
+    else:
+        note = "Balanced quality-first default (native text uses txt mode to preserve math symbols)."
+
     return {
         "engine": "mineru",
+        "label": f"mineru({tier}/{ocr_mode})",
+        "lang": lang,
+        "layer": layer,
+        "genre": genre,
         "tier": tier,
         "ocr_mode": ocr_mode,
-        "label": f"mineru({tier}/{ocr_mode})",
-        "reason": "Profile disabled Docling preference for general documents.",
-        "alt": None,
+        "disable_image_analysis": disable_img,
+        "format": str(common.get("format", "zip")),
+        "remote": bool(common.get("remote", False)),
+        "reason": note,
     }
+
+
+_DEFAULT_GENRE_PRIORITY: dict[str, list[str]] = {
+    "stem_textbook": ["toc", "formula", "table", "figure", "exercise", "text"],
+    "eng_handbook": ["toc", "table", "formula", "figure", "index", "text"],
+    "code_book": ["code", "formula", "table", "figure", "text"],
+    "slides": ["slide", "formula", "figure", "table", "text"],
+    "dictionary": ["entry", "toc", "index", "text"],
+    "general": ["toc", "figure", "table", "text"],
+}
+_TOC_RE = re.compile(r"(?i)\b(contents|inhalt|inhaltsverzeichnis|table of contents)\b|目录")
+_EXERCISE_RE = re.compile(r"(?i)\b(exercises?|problems?|aufgaben|übungen|solutions?)\b|习题|练习")
+_FIGURE_RE = re.compile(r"(?i)\b(fig\.|figure|abb\.|abbildung)\s*\d|图\s*\d")
+_INDEX_RE = re.compile(r"(?i)\b(index|stichwortverzeichnis|sachverzeichnis)\b|索引")
+_HEADWORD_DOT_RE = re.compile(r"[A-ZÄÖÜ][a-zäöüßA-ZÄÖÜ]+(?:·[a-zäöüß]+)+")
+_CODE_LINE_RE = re.compile(r"(^\s{4,}\S|\b(def|class|import|from|return|async|await|const|let|fn|pub|struct|impl)\b|=>|::|;\s*$)")
+_MATH_SYM_RE = re.compile(r"[=+\-*/∑∫∂λ≠≤≥√∏∇\\]")
+_TABLE_LINE_RE = re.compile(r"(\t|\S[ ]{3,}\S|\b\d+\.\d+\b.*\b\d+\.\d+\b)")
+
+
+def _score_page_for_category(category: str, text: str, page_no: int, total: int, is_landscape: bool) -> float:
+    """Lightweight zero-heavy-dep scorer matching a PDF page to a genre priority slot."""
+    if category == "toc":
+        if page_no > max(20, int(total * 0.15)):
+            return 0.0
+        has_kw = bool(_TOC_RE.search(text[:500]))
+        dots = text.count("...")
+        return (50.0 if has_kw else 0.0) + min(dots, 15) * 4.0 if (has_kw or dots >= 3) else 0.0
+    if category == "formula":
+        hits = len(_MATH_SYM_RE.findall(text))
+        return float(hits) if hits >= 4 else 0.0
+    if category == "table":
+        lines = text.splitlines()
+        hits = sum(1 for ln in lines if _TABLE_LINE_RE.search(ln))
+        nums = len(re.findall(r"\b\d+[.,]\d+\b", text))
+        return hits * 4.0 + min(nums, 30) * 1.5 if (hits >= 3 or nums >= 10) else 0.0
+    if category == "code":
+        lines = text.splitlines()
+        hits = sum(1 for ln in lines if _CODE_LINE_RE.search(ln))
+        return float(hits) if hits >= 3 else 0.0
+    if category == "entry":
+        hits = len(_HEADWORD_DOT_RE.findall(text))
+        return float(hits) if hits >= 2 else 0.0
+    if category == "exercise":
+        return 10.0 + min(len(text), 1500) / 300.0 if _EXERCISE_RE.search(text[:800]) else 0.0
+    if category == "figure":
+        hits = len(_FIGURE_RE.findall(text))
+        return float(hits) if hits >= 1 else 0.0
+    if category == "index":
+        if page_no < int(total * 0.7):
+            return 0.0
+        has_kw = bool(_INDEX_RE.search(text[:400]))
+        page_refs = len(re.findall(r",\s*\d{1,4}\b", text))
+        return (40.0 if has_kw else 0.0) + min(page_refs, 40) if (has_kw or page_refs >= 12) else 0.0
+    if category == "slide":
+        return float(min(len(text), 1200)) if is_landscape and len(text.strip()) >= 20 else 0.0
+    if category == "text":
+        non_ws = len(re.sub(r"\s+", "", text))
+        return float(min(non_ws, 2500)) if non_ws >= 200 else 0.0
+    return 0.0
+
+
+def pick_sample_pages(
+    pdf_path: str | Path,
+    profile: GuardProfile | None = None,
+    limit: int = 6,
+    genre_override: str | None = None,
+) -> list[dict[str, Any]]:
+    """Select the riskiest & most representative 1-based pages for human spot-checking.
+
+    Zero heavy model deps:
+      1. Prioritize pages with font hazards (missing /ToUnicode math fonts, Type3, high PUA).
+      2. Fill remaining slots following [sampling.genre_priority] for the detected/specified genre.
+      3. Backfill with span coverage if fewer than `limit` pages matched.
+    """
+    gp = profile or load_profile()
+    probe_cfg = gp.probe
+    sample_cfg = gp.sampling
+    pua_thresh = float(probe_cfg.get("pua_ratio_threshold", 0.001))
+    max_hazards = int(sample_cfg.get("max_font_hazard_pages", 2))
+    scan_samples = int(sample_cfg.get("scan_samples", 40))
+    priority_map = sample_cfg.get("genre_priority") or _DEFAULT_GENRE_PRIORITY
+
+    path = Path(pdf_path).expanduser().resolve()
+    pdf_profile = detect_pdf_profile(path, profile=gp)
+    genre = genre_override or str(pdf_profile.get("genre", "stem_textbook"))
+    priorities = list(priority_map.get(genre) or _DEFAULT_GENRE_PRIORITY.get(genre) or ["toc", "text"])
+
+    doc = pdfium.PdfDocument(str(path))
+    reader = PdfReader(str(path))
+    try:
+        total = len(doc)
+        if total <= limit:
+            return [{"page_no": i + 1, "reasons": ["short_document_all_pages"]} for i in range(total)]
+
+        selected: dict[int, list[str]] = {}
+
+        def _add(page_no: int, reason: str) -> None:
+            if page_no in selected:
+                if reason not in selected[page_no]:
+                    selected[page_no].append(reason)
+            elif len(selected) < limit:
+                selected[page_no] = [reason]
+
+        # Collect candidate page signals across early TOC pages + evenly spaced book scan
+        step = max(1, total // max(1, scan_samples))
+        cand_indices = sorted(set(list(range(0, min(15, total))) + list(range(0, total, step))))
+        font_hazard_pages: list[tuple[float, int, list[str]]] = []
+        page_cache: dict[int, tuple[str, bool]] = {}
+
+        for idx in cand_indices:
+            page_no = idx + 1
+            fs, _ = probe_pdf_page_meta(reader, idx)
+            reasons: list[str] = []
+            risk = 0.0
+            if fs["no_tounicode_proprietary"]:
+                reasons.append(f"no_tounicode_math_font({len(fs['no_tounicode_proprietary'])})")
+                risk += 100.0 + 10.0 * len(fs["no_tounicode_proprietary"])
+            if fs["type3_fonts"]:
+                reasons.append(f"type3_font({len(fs['type3_fonts'])})")
+                risk += 60.0
+            if fs["pua_ratio"] > pua_thresh:
+                reasons.append(f"pua_ratio({fs['pua_ratio']:.2%})")
+                risk += 50.0 + fs["pua_ratio"] * 1000.0
+            if risk > 0:
+                font_hazard_pages.append((risk, page_no, reasons))
+
+            page = doc[idx]
+            w, h = page.get_size()
+            is_land = w > h * 1.1
+            try:
+                t = page.get_textpage().get_text_range() or ""
+            except Exception:
+                t = ""
+            page_cache[page_no] = (t, is_land)
+
+        # 1. Put top font-hazard pages first (highest silent-error risk across all genres)
+        for _, pno, rs in sorted(font_hazard_pages, key=lambda x: (-x[0], x[1]))[:max_hazards]:
+            for r in rs:
+                _add(pno, r)
+
+        # 2. Fill remaining slots by genre priority order
+        for cat in priorities:
+            if len(selected) >= limit:
+                break
+            best_pno = None
+            best_score = 0.0
+            for pno, (txt, is_land) in page_cache.items():
+                if pno in selected:
+                    continue
+                sc = _score_page_for_category(cat, txt, pno, total, is_land)
+                if sc > best_score:
+                    best_score = sc
+                    best_pno = pno
+            if best_pno is not None:
+                _add(best_pno, f"genre_priority:{genre}:{cat}")
+
+        # 3. Backfill with balanced span coverage if still under limit
+        if len(selected) < limit:
+            for pno in auto_pick_pages(doc, limit=limit):
+                if len(selected) >= limit:
+                    break
+                _add(pno, "span_coverage")
+
+        return [{"page_no": pno, "reasons": selected[pno]} for pno in sorted(selected)]
+    finally:
+        doc.close()
+
+
+def export_sample_pdf(pdf_path: str | Path, page_nos: list[int], out_pdf: str | Path) -> Path:
+    """Slice selected 1-based page numbers into a lightweight mini-PDF for fast spot-checking."""
+    src = Path(pdf_path).expanduser().resolve()
+    dst = Path(out_pdf).expanduser().resolve()
+    dst.parent.mkdir(parents=True, exist_ok=True)
+    doc = pdfium.PdfDocument(str(src))
+    sub = pdfium.PdfDocument.new()
+    try:
+        sub.import_pages(doc, pages=[p - 1 for p in page_nos])
+        sub.save(str(dst))
+    finally:
+        sub.close()
+        doc.close()
+    return dst
 
 
 def auto_pick_pages(pdf_doc: pdfium.PdfDocument, limit: int = 6) -> list[int]:

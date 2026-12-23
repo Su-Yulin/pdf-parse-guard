@@ -48,8 +48,16 @@ class GuardProfile:
         return dict(self.raw.get("probe") or {})
 
     @property
-    def routing(self) -> dict[str, Any]:
-        return dict(self.raw.get("routing") or {})
+    def sampling(self) -> dict[str, Any]:
+        return dict(self.raw.get("sampling") or {})
+
+    @property
+    def docling(self) -> dict[str, Any]:
+        return dict(self.raw.get("docling") or {})
+
+    @property
+    def mineru(self) -> dict[str, Any]:
+        return dict(self.raw.get("mineru") or {})
 
     @property
     def fallback_crop(self) -> dict[str, Any]:
