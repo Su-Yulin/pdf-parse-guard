@@ -1,0 +1,52 @@
+# Default profile: quality-first (tuned for quality & stability, not raw speed).
+# Generate your own editable copy with:  pdf-parse-guard init -o my_profile.toml
+
+name = "quality-first"
+description = "Quality- and stability-first defaults tuned on consumer hardware (non-speed-optimal baseline)."
+
+[probe]
+sample_pages = 15
+min_avg_chars_native = 40
+bad_char_ratio_threshold = 0.02
+pua_ratio_threshold = 0.001
+landscape_ratio_threshold = 0.6
+
+[routing]
+# Whole-book single-engine recommendation (no bidirectional cross-routing).
+prefer_docling_for_de_ocr = true
+prefer_docling_for_general = true
+
+[routing.mineru_tiers]
+stem_textbook = "standard"
+eng_handbook = "advanced"
+code_book = "basic"
+slides = "standard"
+dictionary = "flash"
+general = "basic"
+
+[routing.mineru_scan_tiers]
+stem_textbook = "advanced"
+eng_handbook = "advanced"
+code_book = "basic"
+slides = "advanced"
+dictionary = "advanced"
+general = "standard"
+
+[fallback_crop]
+mode = "auto"          # auto | strict | off
+scale = 2.5
+pad_pt = 6.0
+strict_min_height_pt = 60.0
+strict_combo_height_pt = 42.0
+strict_combo_width_ratio = 0.40
+
+[rules]
+disabled = []
+# Example overrides:
+# [rules.severity_overrides]
+# heading_letter_spacing = "info"
+# [rules.params.html_table_shape]
+# max_span = 50
+# [rules.params.single_col_table]
+# min_rows = 3
+# min_avg_chars = 35

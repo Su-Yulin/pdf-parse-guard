@@ -1,0 +1,77 @@
+"""Markdown pipe-table structural conservation rules."""
+from __future__ import annotations
+
+import re
+from typing import Any
+
+from .base import WARN, Finding, Rule, RuleRegistry
+from .context import PageContext
+
+_TABLE_ROW_RE = re.compile(r"^\s*\|.*\|\s*$")
+_SEP_ROW_RE = re.compile(r"^\|?\s*:?-{2,}")
+
+
+def table_groups(md: str) -> list[list[str]]:
+    groups: list[list[str]] = []
+    cur: list[str] = []
+    for line in md.splitlines():
+        if _TABLE_ROW_RE.match(line):
+            cur.append(line.strip())
+        elif cur:
+            groups.append(cur)
+            cur = []
+    if cur:
+        groups.append(cur)
+    return groups
+
+
+def table_cells(row: str) -> list[str]:
+    return [c.strip() for c in re.split(r"(?<!\\)\|", row.strip().strip("|"))]
+
+
+def _rule_table_shape(ctx: PageContext, _params: dict[str, Any]) -> list[Finding]:
+    findings: list[Finding] = []
+    for rows in table_groups(ctx.parsed_md):
+        if len(rows) < 2:
+            continue
+        widths = [len(table_cells(r)) for r in rows if not _SEP_ROW_RE.match(r)]
+        if not widths:
+            continue
+        common = max(set(widths), key=widths.count)
+        mismatch = sum(1 for w in widths if w != common)
+        if mismatch:
+            findings.append(
+                Finding("table_shape", "Markdown table column mismatch", WARN, f"{mismatch} row(s) differ from dominant width ({common} columns).")
+            )
+        header = table_cells(rows[0])
+        tail = header[1:] if len(header) >= 3 else header
+        if len(header) >= 3 and sum(1 for c in tail if not c) / max(1, len(tail)) >= 0.5:
+            findings.append(
+                Finding("table_shape", "Markdown table mostly empty header", WARN, "More than half of header cells are empty (possible column shift).")
+            )
+    return findings
+
+
+def _rule_single_col_table(ctx: PageContext, params: dict[str, Any]) -> list[Finding]:
+    min_rows = int(params.get("min_rows", 3))
+    min_avg = float(params.get("min_avg_chars", 35))
+    hits = 0
+    ex: list[str] = []
+    for rows in table_groups(ctx.parsed_md):
+        data = [r for r in rows if not _SEP_ROW_RE.match(r)]
+        if len(data) < min_rows:
+            continue
+        cells = [table_cells(r) for r in data]
+        if all(len(c) == 1 for c in cells):
+            avg = sum(len(re.sub(r"\s+", "", c[0])) for c in cells) / len(cells)
+            if avg >= min_avg:
+                hits += 1
+                ex.append(re.sub(r"\s+", " ", cells[0][0])[:80])
+    if not hits:
+        return []
+    return [Finding("single_col_table", "Prose collapsed into single-column table", WARN, f"{hits} single-column long-text Markdown table(s) detected.", ex[:2])]
+
+
+def register_markdown_table_rules(registry: RuleRegistry) -> None:
+    registry.register(Rule("table_shape", "table", WARN, "Check Markdown pipe-table column consistency and empty headers.", _rule_table_shape))
+    registry.register(Rule("single_col_table", "table", WARN, "Detect long prose collapsed into single-column Markdown tables.", _rule_single_col_table))

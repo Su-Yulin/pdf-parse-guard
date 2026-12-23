@@ -1,0 +1,107 @@
+"""Positive and negative regression tests for QA invariant rules."""
+from __future__ import annotations
+
+from pdf_parse_guard.config import GuardProfile
+from pdf_parse_guard.rules import PageContext, build_default_registry, compute_composite_grade
+
+
+def _eval(ctx: PageContext, engine: str = "generic", profile: GuardProfile | None = None) -> list:
+    return build_default_registry().evaluate(ctx, engine=engine, profile=profile)
+
+
+def _ids(findings: list, severity: str | None = None) -> set[str]:
+    return {f.rule_id for f in findings if severity is None or f.severity == severity}
+
+
+def test_registry_has_unique_rule_ids_and_disable_works() -> None:
+    reg = build_default_registry()
+    ids = [r.rule_id for r in reg.list_rules()]
+    assert len(ids) == len(set(ids))
+    assert len(ids) >= 25
+
+    ctx = PageContext(pdf_text="ok", parsed_text="ok", parsed_md="Bad \ufffd char")
+    assert "replacement" in _ids(_eval(ctx))
+    assert "replacement" not in _ids(reg.evaluate(ctx, engine="generic", disabled={"replacement"}))
+
+
+def test_replacement_detects_pua_and_fffd_but_passes_clean_text() -> None:
+    bad = PageContext(pdf_text="ok", parsed_text="ok", parsed_md="Matrix \ue001 and \ufffd here")
+    assert "replacement" in _ids(_eval(bad), "warn")
+
+    good = PageContext(pdf_text="ok", parsed_text="ok", parsed_md="Clean English text with $x^2 + y^2 = 1$.")
+    assert "replacement" not in _ids(_eval(good))
+
+
+def test_formula_swallows_prose_positive_and_negative() -> None:
+    bad_intertext = PageContext(pdf_text="ok", parsed_text="ok", parsed_md="$$a = b \\intertext{and then we get} c = d$$")
+    assert "formula_swallows_prose" in _ids(_eval(bad_intertext), "warn")
+
+    bad_overlap = PageContext(
+        pdf_text="ok",
+        parsed_text="ok",
+        parsed_md="The variance of the estimator equals zero.\n\n$$x = \\text{variance of the estimator}$$\n",
+    )
+    assert "formula_swallows_prose" in _ids(_eval(bad_overlap), "warn")
+
+    good = PageContext(pdf_text="ok", parsed_text="ok", parsed_md="Consider the integral:\n\n$$\\int_0^1 x^2 \\, dx = \\frac{1}{3}$$\n")
+    assert "formula_swallows_prose" not in _ids(_eval(good))
+
+
+def test_runaway_loop_detected() -> None:
+    bad = PageContext(pdf_text="ok", parsed_text="ok", parsed_md="$$" + ("\\\\ " * 25) + "$$")
+    assert "runaway" in _ids(_eval(bad), "warn")
+
+
+def test_math_split_mineru_distinguishes_tagged_continuation() -> None:
+    md = "$$\n= x + 1\n$$\n\n$$\na = 1 \\tag{4.29a}\n$$\n\n$$\n+ b \\tag{4.29b}\n$$"
+    ctx = PageContext(engine="mineru", pdf_text="ok", parsed_text=md, parsed_md=md)
+    findings = _eval(ctx, engine="mineru")
+    assert "math_split_mineru" in _ids(findings, "warn")
+    assert "math_split_mineru" in _ids(findings, "info")
+
+
+def test_html_table_rowspan_overflow_and_valid_span() -> None:
+    bad_html = "<table><tr><td rowspan='465'>x</td><td></td></tr><tr><td></td></tr></table>"
+    bad = PageContext(pdf_text="ok", parsed_text="ok", parsed_md=bad_html)
+    assert "html_table_shape" in _ids(_eval(bad), "warn")
+
+    good_html = "<table><tr><th rowspan='2'>ID</th><th colspan='2'>Value</th></tr><tr><th>Min</th><th>Max</th></tr><tr><td>1</td><td>2</td><td>3</td></tr></table>"
+    good = PageContext(pdf_text="ok", parsed_text="ok", parsed_md=good_html)
+    assert "html_table_shape" not in _ids(_eval(good))
+
+
+def test_markdown_single_column_prose_table_detected() -> None:
+    long_line = "This is a long dictionary definition paragraph collapsed into one column."
+    md = f"| {long_line} |\n| --- |\n| {long_line} |\n| {long_line} |"
+    ctx = PageContext(pdf_text="ok", parsed_text=md, parsed_md=md)
+    assert "single_col_table" in _ids(_eval(ctx), "warn")
+
+
+def test_umlaut_gap_does_not_flag_single_letter_math_var() -> None:
+    ok_md = "Wir integrieren $f$ über das Intervall [0, 1] und schreiben f über A."
+    ctx = PageContext(lang_profile="de", pdf_text="ok", parsed_text=ok_md, parsed_md=ok_md)
+    assert "umlaut_gap" not in _ids(_eval(ctx))
+
+
+def test_inline_math_displaced_masked_prose_no_false_positive() -> None:
+    ok_md = "Then $x$ in $S$ and $y$ is not zero, or $z$ is positive."
+    ctx = PageContext(pdf_text="ok", parsed_text=ok_md, parsed_md=ok_md)
+    assert "inline_math_displaced" not in _ids(_eval(ctx))
+
+
+def test_composite_grade_caps_on_severe_findings() -> None:
+    res = compute_composite_grade(
+        [
+            {"page_no": 1, "findings": [{"rule_id": "runaway", "severity": "warn"}]},
+            {"page_no": 2, "findings": [{"rule_id": "html_table_shape", "severity": "warn"}]},
+        ],
+        raw_doc_grade="EXCELLENT",
+    )
+    assert res["grade"] == "FAIR"
+    assert res["severe_pages"] == 2
+
+
+def test_severity_override_via_profile() -> None:
+    prof = GuardProfile(raw={"rules": {"severity_overrides": {"runaway": "info"}}})
+    ctx = PageContext(pdf_text="ok", parsed_text="ok", parsed_md="$$" + ("\\\\ " * 25) + "$$")
+    assert "runaway" in _ids(_eval(ctx, profile=prof), "info")

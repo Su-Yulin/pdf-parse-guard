@@ -1,0 +1,38 @@
+[build-system]
+requires = ["setuptools>=68.0"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "pdf-parse-guard"
+version = "0.1.0"
+description = "Lightweight preflight font probe, invariant QA rules, and element-level crop fallback for PDF parsers (Docling, MinerU, and others)."
+readme = "README.md"
+license = { file = "LICENSE" }
+requires-python = ">=3.10"
+dependencies = [
+    "pypdf>=4.0",
+    "pypdfium2>=4.25",
+    "latex2mathml>=3.77",
+    "markdown-it-py>=3.0",
+    "tomli>=2.0; python_version < '3.11'",
+]
+
+[project.optional-dependencies]
+dev = [
+    "pytest>=8.0",
+]
+crop = [
+    "Pillow>=10.0",
+]
+
+[project.scripts]
+pdf-parse-guard = "pdf_parse_guard.cli:main"
+
+[tool.setuptools.packages.find]
+where = ["src"]
+
+[tool.setuptools.package-data]
+pdf_parse_guard = ["profiles/*.toml"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
