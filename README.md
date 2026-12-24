@@ -2,13 +2,13 @@
 
 [English](README.md) | [简体中文](README.zh-CN.md)
 
-**After converting a textbook, the parser finishes silently with all-clear flags (even parsers with self-scoring still report `parse_score = 1.0 / EXCELLENT`). Yet when you inspect the output, Docling has turned `≠` into the glyph code `HS11005` (or digit `3`) and shoved inline formulas to the paragraph end — while MinerU quietly drops denominators from nested fractions inside engineering tables.**
+**Catch silent PDF parsing errors in Docling and MinerU with quality-first presets, risk-based spot-checks, and minimal image-crop fallback.**
 
 ![Real legacy font leak case: Docling emits HS11005 and shoves inline formulas to the paragraph end](docs/assets/hero_silent_swap_en.png)
 
-These quiet failures — looking completely fine on the surface while containing serious errors inside — are far worse than hard crashes: you either waste hours debugging or unknowingly feed corrupted formulas and tables into your knowledge base and downstream workflows. **Classic, repeatedly re-edited textbooks with decorative typography and callout layouts** tend to break the hardest.
+Parsers often finish silently with all-clear flags (even `parse_score = 1.0 / EXCELLENT`), yet turn `≠` into `HS11005` or `3`, push inline math to the end of a paragraph, or drop denominators from nested table fractions — especially in **classic, repeatedly re-edited textbooks with decorative layouts**.
 
-**Docling** and **MinerU** each have clear strengths and limitations *(a second repository for cross-engine routing to combine both is currently in development)*. I originally put together `pdf-parse-guard` as an extensible guardrail to convert ebooks locally into cleaner, token-efficient formats for LLM reading and study skills without constantly hitting silent parser failures. I am open-sourcing it so others can benefit and help improve it for the community across broader real-world document workflows. It does not replace your engine (and is unrelated to prompt-injection filters like `pdfguardrail`), and adds almost no noticeable runtime overhead.
+`pdf-parse-guard` does not replace your engine (and is unrelated to prompt-injection filters like `pdfguardrail`), adds negligible overhead, and works out of the box with separated presets for Docling and MinerU. *(A separate repository for cross-engine auto-routing is currently in development.)*
 
 Highlights:
 - **Two strictly separated quality-first preset libraries** for common document types (one for Docling, one for MinerU);
