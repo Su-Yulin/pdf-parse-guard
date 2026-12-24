@@ -3,6 +3,8 @@ from __future__ import annotations
 
 import argparse
 import json
+import re
+import sys
 from pathlib import Path
 
 from .adapters.docling_cli import build_docling_hint, build_docling_python_snippet
@@ -24,12 +26,26 @@ from .rules.context import PageContext
 def _cmd_init(args: argparse.Namespace) -> int:
     out = write_profile_template(args.out, overwrite=args.force)
     print(f"Created editable profile config: {out}")
-    print(f"Use it with: pdf-parse-guard probe <file.pdf> --config \"{out}\"")
+    print(f"Use it with: pdf-parse-guard probe <file.pdf> --engine docling --config \"{out}\"")
+    print(f"         or: pdf-parse-guard probe <file.pdf> --engine mineru --config \"{out}\"")
     return 0
 
 
-def _cmd_rules(_args: argparse.Namespace) -> int:
+def _cmd_rules(args: argparse.Namespace) -> int:
     reg = build_default_registry()
+    if args.json:
+        payload = [
+            {
+                "rule_id": r.rule_id,
+                "scope": r.scope,
+                "default_severity": r.default_severity,
+                "engines": list(r.engines),
+                "description": r.description,
+            }
+            for r in reg.list_rules()
+        ]
+        print(json.dumps(payload, indent=2, ensure_ascii=False))
+        return 0
     print(f"{'RULE_ID':<26} {'SCOPE':<8} {'SEV':<5} {'ENGINES':<22} DESCRIPTION")
     print("-" * 100)
     for r in reg.list_rules():
@@ -109,11 +125,46 @@ def _cmd_sample(args: argparse.Namespace) -> int:
     return 0
 
 
+def _extract_pdf_context(pdf_path: Path, max_pages: int = 12) -> tuple[str, bool]:
+    """Extract combined text and landscape hint from a source/sample PDF."""
+    import pypdfium2 as pdfium
+
+    doc = pdfium.PdfDocument(str(pdf_path))
+    texts: list[str] = []
+    landscape_cnt = 0
+    try:
+        count = min(len(doc), max(1, max_pages))
+        for idx in range(count):
+            page = doc[idx]
+            w, h = page.get_size()
+            if w > h * 1.1:
+                landscape_cnt += 1
+            try:
+                texts.append(page.get_textpage().get_text_range() or "")
+            except Exception:
+                texts.append("")
+        is_landscape = landscape_cnt > (count / 2)
+    finally:
+        doc.close()
+    return "\n".join(texts), is_landscape
+
+
 def _cmd_check(args: argparse.Namespace) -> int:
     gp = load_profile(args.config)
     md_path = Path(args.markdown).expanduser().resolve()
     if not md_path.is_file():
         raise SystemExit(f"Markdown file not found: {md_path}")
+    pdf_p: Path | None = None
+    has_pdf = False
+    pdf_text = ""
+    is_landscape = False
+    if args.pdf:
+        pdf_p = Path(args.pdf).expanduser().resolve()
+        if not pdf_p.is_file():
+            raise SystemExit(f"PDF file not found: {pdf_p}")
+        has_pdf = True
+        pdf_text, is_landscape = _extract_pdf_context(pdf_p)
+
     md_text = md_path.read_text(encoding="utf-8")
     ctx = PageContext(
         page_no=1,
@@ -121,6 +172,9 @@ def _cmd_check(args: argparse.Namespace) -> int:
         genre=args.genre,
         layer=args.layer,
         engine=args.engine,
+        has_pdf=has_pdf,
+        pdf_text=pdf_text,
+        is_landscape=is_landscape,
         parsed_md=md_text,
         parsed_text=md_text,
     )
@@ -134,15 +188,41 @@ def _cmd_check(args: argparse.Namespace) -> int:
         out_html = Path(args.html).expanduser().resolve()
         out_html.parent.mkdir(parents=True, exist_ok=True)
         out_html.write_text(
-            render_check_html(f"pdf-parse-guard check: {md_path.name}", md_text, finding_dicts, image_base_dir=md_path.parent),
+            render_check_html(
+                f"pdf-parse-guard check: {md_path.name}",
+                md_text,
+                finding_dicts,
+                image_base_dir=md_path.parent,
+                pdf_path=pdf_p,
+            ),
             encoding="utf-8",
         )
-        print(f"Wrote HTML report: {out_html}")
+        stream = sys.stderr if args.json else sys.stdout
+        print(f"Wrote HTML report: {out_html}", file=stream)
         if args.open:
             open_html_report(out_html)
 
     if args.json:
-        print(json.dumps({"file": md_path.name, "grade": grade, "findings": finding_dicts}, indent=2, ensure_ascii=False))
+        payload = {
+            "engine": args.engine,
+            "pdf": pdf_p.name if pdf_p else md_path.name,
+            "file": md_path.name,
+            "lang": args.lang,
+            "genre": args.genre,
+            "layer": args.layer,
+            "elapsed_sec": args.elapsed,
+            "composite_grade": grade,
+            "grade": grade,
+            "pages": [
+                {
+                    "page_no": 1,
+                    "text_len": len(re.sub(r"\s+", "", md_text)),
+                    "findings": finding_dicts,
+                }
+            ],
+            "findings": finding_dicts,
+        }
+        print(json.dumps(payload, indent=2, ensure_ascii=False))
         return 0
 
     print(f"{md_path.name} | engine={args.engine} | grade={grade['grade']}")
@@ -177,6 +257,7 @@ def build_parser() -> argparse.ArgumentParser:
     p_init.set_defaults(func=_cmd_init)
 
     p_rules = sub.add_parser("rules", help="List all registered QA rules.")
+    p_rules.add_argument("--json", action="store_true", help="Output rules as structured JSON.")
     p_rules.set_defaults(func=_cmd_rules)
 
     p_probe = sub.add_parser("probe", help="Inspect PDF font health and output engine-specific preset parameters.")
@@ -200,6 +281,8 @@ def build_parser() -> argparse.ArgumentParser:
 
     p_check = sub.add_parser("check", help="Run invariant QA rules on a parsed Markdown file.")
     p_check.add_argument("markdown", help="Path to parsed Markdown file.")
+    p_check.add_argument("--pdf", help="Optional source PDF (e.g. 4-6 page sample.pdf) for side-by-side HTML and PDF-layer rules.")
+    p_check.add_argument("--elapsed", type=float, default=None, help="Optional parse duration in seconds (recorded in JSON summary).")
     p_check.add_argument("--engine", choices=["generic", "docling", "mineru", "all"], default="generic")
     p_check.add_argument("--lang", choices=["en", "de", "zh", "multi"], default="en")
     p_check.add_argument("--genre", choices=["stem_textbook", "eng_handbook", "code_book", "slides", "dictionary", "general"], default="stem_textbook")

@@ -9,6 +9,8 @@ from typing import Any
 def _engine_label(summary: dict[str, Any]) -> str:
     eng = summary.get("engine") or "generic"
     rp = summary.get("resolved_preset") or {}
+    if not rp:
+        return eng
     if eng == "mineru":
         return f"mineru({rp.get('tier', '?')}/{rp.get('ocr_mode', '?')})"
     if eng == "docling":
@@ -60,6 +62,28 @@ def build_comparison_report(items: list[tuple[str, dict[str, Any]]]) -> str:
     return "\n".join(lines) + "\n"
 
 
+def _normalize_summary(data: Any, source: str) -> dict[str, Any]:
+    if not isinstance(data, dict):
+        raise SystemExit(f"Invalid summary JSON (expected object): {source}")
+    if isinstance(data.get("pages"), list):
+        return data
+    if isinstance(data.get("findings"), list):
+        grade = data.get("composite_grade") or data.get("grade") or {}
+        return {
+            **data,
+            "pdf": data.get("pdf") or data.get("file") or Path(source).name,
+            "composite_grade": grade if isinstance(grade, dict) else {"grade": str(grade)},
+            "pages": [
+                {
+                    "page_no": 1,
+                    "text_len": int(data.get("text_len", 0)),
+                    "findings": data["findings"],
+                }
+            ],
+        }
+    raise SystemExit(f"Invalid summary JSON (missing 'pages' or 'findings'): {source}")
+
+
 def load_summary_items(specs: list[str]) -> list[tuple[str, dict[str, Any]]]:
     items: list[tuple[str, dict[str, Any]]] = []
     for raw in specs:
@@ -68,5 +92,6 @@ def load_summary_items(specs: list[str]) -> list[tuple[str, dict[str, Any]]]:
         else:
             label, path_s = "", raw
         data = json.loads(Path(path_s).expanduser().resolve().read_text(encoding="utf-8"))
-        items.append((label or _engine_label(data), data))
+        norm = _normalize_summary(data, path_s)
+        items.append((label or _engine_label(norm), norm))
     return items

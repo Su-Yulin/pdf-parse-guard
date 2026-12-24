@@ -13,7 +13,7 @@ from .config import GuardProfile, load_profile
 
 # Generic proprietary/legacy math fonts commonly shipped without /ToUnicode CMaps.
 PROPRIETARY_MATH_FONT_RE = re.compile(
-    r"(?i)(mathematicalpi|pearsonmathpro|mathtime|mtextra|mt\s*extra|advps|advpi|euclid|lucidanewmath)"
+    r"(?i)(mathematicalpi|pearsonmathpro|mathtime|mtsyn|mtex|mtmi|rmtmi|mtsy|mtextra|mt\s*extra|advps|advpi|euclid|lucidanewmath)"
 )
 
 _DE_STOPWORDS_RE = re.compile(

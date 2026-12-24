@@ -49,7 +49,7 @@ After parsing, `pdf-parse-guard` expands HTML `<table>` elements into a 2D grid 
 ### Image Fallback Cases (Docling & MinerU)
 
 #### Case 4: Crop only truly broken blocks — leave healthy large formulas intact
-Some layouts (such as block matrices with auxiliary guide lines added for clarity) are practically impossible for any OCR/VLM model to emit as accurate LaTeX. Instead of re-running the whole book or screenshotting every formula, `fallback_crop` (default `auto`) replaces **only confirmed broken blocks** with high-res original crops plus an inline reason comment.
+Some layouts (such as block matrices with auxiliary guide lines added for clarity) are practically impossible for any OCR/VLM model to emit as accurate LaTeX. Instead of re-running the whole book or screenshotting every formula, `fallback_crop` (default `auto`) replaces **only confirmed broken blocks** with high-res original crops plus an inline reason comment. In v0.1, it is exposed as an engine-agnostic Python post-processing module (`pdf_parse_guard.fallback_crop`), keeping the CLI symmetrical across Docling and MinerU.
 
 ![Minimal fallback crop on an auxiliary-line block matrix](docs/assets/case_fallback_matrix_en.png)
 
@@ -141,8 +141,8 @@ pdf-parse-guard probe path/to/book.pdf --engine docling
 # 2. Automatically pick the 6 riskiest pages and slice a mini-PDF for spot-checking
 pdf-parse-guard sample path/to/book.pdf --max-pages 6 --export-pdf sample.pdf
 
-# 3. Check parsed output and open the side-by-side HTML report in your browser
-pdf-parse-guard check path/to/parsed.md --engine mineru --lang en --html report.html --open
+# 3. Check parsed output; pass the 4–6 page sample.pdf for side-by-side HTML comparison (omit --pdf for standalone Markdown QA)
+pdf-parse-guard check path/to/parsed.md --pdf sample.pdf --engine mineru --lang en --html report.html --open
 ```
 
 #### Full CLI Reference
@@ -161,8 +161,8 @@ pdf-parse-guard probe path/to/book.pdf --engine mineru --config my_profile.toml
 # Automatically pick the 6 riskiest pages for spot-checking (optional mini-PDF)
 pdf-parse-guard sample path/to/book.pdf --max-pages 6 --export-pdf sample.pdf
 
-# Check parsed Markdown and open the self-contained HTML report in your browser
-pdf-parse-guard check path/to/parsed.md --engine mineru --lang en --html report.html --open
+# Check parsed Markdown and open the side-by-side HTML report (--pdf and --json are optional; --json feeds directly into compare)
+pdf-parse-guard check path/to/parsed.md --pdf sample.pdf --engine mineru --lang en --html report.html --open --json > run_a_summary.json
 
 # Compare two runs side by side
 pdf-parse-guard compare run_a_summary.json run_b_summary.json -o compare.md

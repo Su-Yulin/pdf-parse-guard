@@ -331,7 +331,7 @@ def _rule_math_fallback(ctx: PageContext, _params: dict[str, Any]) -> list[Findi
 
 
 def _rule_scanned_page(ctx: PageContext, _params: dict[str, Any]) -> list[Finding]:
-    if ctx.pdf_text.strip():
+    if not ctx.has_pdf or ctx.pdf_text.strip():
         return []
     return [Finding("scanned_page", "No native text layer", INFO, "Source PDF page has no extractable text layer; verify OCR output visually.")]
 

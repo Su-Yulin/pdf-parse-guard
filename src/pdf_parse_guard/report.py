@@ -3,8 +3,11 @@ from __future__ import annotations
 
 import base64
 import html
+import io
 import re
+import struct
 import webbrowser
+import zlib
 from pathlib import Path
 from typing import Any
 
@@ -173,8 +176,97 @@ def inline_images_from_dir(html_text: str, base_dir: Path) -> tuple[str, int, in
     return _IMG_SRC_RE.sub(repl, html_text), ok, missing
 
 
-def render_check_html(title: str, md_text: str, findings: list[dict[str, Any]], *, image_base_dir: Path | None = None) -> str:
-    """Render a standalone HTML QA report for a parsed Markdown document."""
+def _png_chunk(tag: bytes, data: bytes) -> bytes:
+    crc = zlib.crc32(tag + data) & 0xFFFFFFFF
+    return struct.pack("!I", len(data)) + tag + data + struct.pack("!I", crc)
+
+
+def _bitmap_to_png_bytes(bitmap: Any) -> bytes:
+    """Encode a pypdfium2 bitmap as RGB PNG using only the Python stdlib."""
+    w, h = int(bitmap.width), int(bitmap.height)
+    stride = int(bitmap.stride)
+    buf = bytes(bitmap.buffer)
+    bpp = max(1, stride // max(1, w))
+    mode = str(getattr(bitmap, "mode", "BGRA")).upper()
+
+    raw_rows = bytearray()
+    for y in range(h):
+        raw_rows.append(0)  # PNG filter type 0 (None)
+        row = buf[y * stride : y * stride + w * bpp]
+        if bpp >= 3 and mode.startswith("BGR"):
+            rgb = bytearray(w * 3)
+            rgb[0::3] = row[2 : w * bpp : bpp]
+            rgb[1::3] = row[1 : w * bpp : bpp]
+            rgb[2::3] = row[0 : w * bpp : bpp]
+            raw_rows.extend(rgb)
+        elif bpp >= 3:
+            rgb = bytearray(w * 3)
+            rgb[0::3] = row[0 : w * bpp : bpp]
+            rgb[1::3] = row[1 : w * bpp : bpp]
+            rgb[2::3] = row[2 : w * bpp : bpp]
+            raw_rows.extend(rgb)
+        else:
+            for px in row[:w]:
+                raw_rows.extend((px, px, px))
+
+    ihdr = struct.pack("!IIBBBBB", w, h, 8, 2, 0, 0, 0)
+    idat = zlib.compress(bytes(raw_rows), level=6)
+    return b"\x89PNG\r\n\x1a\n" + _png_chunk(b"IHDR", ihdr) + _png_chunk(b"IDAT", idat) + _png_chunk(b"IEND", b"")
+
+
+def _render_pdf_pages_data_uris(pdf_path: Path, scale: float = 1.5, max_pages: int = 12) -> list[tuple[int, str]]:
+    """Render PDF pages to base64 data URIs (JPEG if Pillow is available, stdlib PNG otherwise)."""
+    import pypdfium2 as pdfium
+
+    try:
+        from PIL import Image as _PILImage  # noqa: F401
+        has_pil = True
+    except Exception:
+        has_pil = False
+
+    out: list[tuple[int, str]] = []
+    doc = pdfium.PdfDocument(str(pdf_path))
+    try:
+        count = min(len(doc), max(1, max_pages))
+        for idx in range(count):
+            bitmap = doc[idx].render(scale=scale)
+            if has_pil:
+                img = bitmap.to_pil().convert("RGB")
+                bio = io.BytesIO()
+                img.save(bio, format="JPEG", quality=80)
+                uri = f"data:image/jpeg;base64,{base64.b64encode(bio.getvalue()).decode('ascii')}"
+            else:
+                png_bytes = _bitmap_to_png_bytes(bitmap)
+                uri = f"data:image/png;base64,{base64.b64encode(png_bytes).decode('ascii')}"
+            out.append((idx + 1, uri))
+    finally:
+        doc.close()
+    return out
+
+
+_ZOOM_JS = """
+<div id="zoom-modal" onclick="this.style.display='none'"><img id="zoom-img" alt="Zoomed PDF page"></div>
+<script>
+document.querySelectorAll('.orig img').forEach(function(img){
+  img.addEventListener('click', function(){
+    document.getElementById('zoom-img').src = this.src;
+    document.getElementById('zoom-modal').style.display = 'flex';
+  });
+});
+</script>
+"""
+
+
+def render_check_html(
+    title: str,
+    md_text: str,
+    findings: list[dict[str, Any]],
+    *,
+    image_base_dir: Path | None = None,
+    pdf_path: Path | None = None,
+    max_pdf_pages: int = 12,
+) -> str:
+    """Render a standalone HTML QA report (side-by-side when pdf_path is supplied)."""
     renderer, stats = build_md_renderer()
     body_html = render_raw_html_math(renderer.render(md_text), stats)
     if image_base_dir is not None:
@@ -190,25 +282,57 @@ def render_check_html(title: str, md_text: str, findings: list[dict[str, Any]], 
     else:
         findings_html = '<div class="ok">No invariant findings triggered.</div>'
 
+    raw_html = f'<details class="raw"><summary>Raw Markdown</summary><pre>{html.escape(md_text)}</pre></details>'
+    pages = _render_pdf_pages_data_uris(pdf_path, max_pages=max_pdf_pages) if pdf_path and pdf_path.is_file() else []
+
+    if pages:
+        orig_blocks = "".join(
+            f'<figure class="orig-page"><figcaption>P.{pno}</figcaption><img src="{uri}" alt="PDF page {pno}"></figure>'
+            for pno, uri in pages
+        )
+        main_html = (
+            f'<div class="card">{findings_html}'
+            f'<div class="split"><div class="orig">{orig_blocks}</div>'
+            f'<div class="parsed">{body_html}{raw_html}</div></div></div>'
+        )
+        header_note = f'<span class="sub">Side-by-side ({len(pages)} PDF page(s) — click image to zoom)</span>'
+        zoom_html = _ZOOM_JS
+    else:
+        main_html = f'<div class="card">{findings_html}<div class="parsed">{body_html}{raw_html}</div></div>'
+        header_note = '<span class="sub">Single-column preview (pass --pdf sample.pdf for side-by-side view)</span>'
+        zoom_html = ""
+
     return f"""<!doctype html>
 <html lang="en"><head><meta charset="utf-8"><title>{html.escape(title)}</title>
 <style>
 body{{font:15px/1.6 system-ui,sans-serif;margin:0;background:#f6f7f9;color:#1f2328}}
-header{{background:#fff;border-bottom:1px solid #dfe3e8;padding:12px 20px;font-weight:600}}
-main{{max-width:1100px;margin:20px auto;padding:0 16px}}
+header{{background:#fff;border-bottom:1px solid #dfe3e8;padding:12px 20px;font-weight:600;display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap}}
+header .sub{{font-weight:400;font-size:12.5px;color:#57606a}}
+main{{max-width:1440px;margin:20px auto;padding:0 16px}}
 .card{{background:#fff;border:1px solid #dfe3e8;border-radius:10px;overflow:hidden;margin-bottom:20px}}
 .findings{{list-style:none;margin:0;padding:12px 18px;background:#fffdf7;border-bottom:1px solid #dfe3e8}}
 .findings li.warn::before{{content:"[WARN] ";color:#b45309;font-weight:600}}
 .findings li.info::before{{content:"[INFO] ";color:#1f6feb;font-weight:600}}
 .findings code{{background:#fff;border:1px solid #eadfbf;border-radius:3px;padding:0 4px;font-size:12px}}
 .ok{{padding:12px 18px;background:#f0fdf4;color:#166534;border-bottom:1px solid #dfe3e8}}
+.split{{display:grid;grid-template-columns:minmax(320px,46%) 1fr;gap:0;align-items:start}}
+.orig{{background:#eef1f4;border-right:1px solid #dfe3e8;padding:12px;max-height:85vh;overflow-y:auto}}
+.orig-page{{margin:0 0 14px 0}}
+.orig-page figcaption{{font-size:12px;font-weight:600;color:#475569;margin-bottom:4px}}
+.orig img{{width:100%;height:auto;border:1px solid #cbd5e1;border-radius:4px;cursor:zoom-in;background:#fff}}
 .parsed{{padding:16px 22px;overflow-x:auto}}
 .parsed table{{border-collapse:collapse;margin:10px 0;font-size:13px}}
 .parsed th,.parsed td{{border:1px solid #c9ced6;padding:4px 8px;vertical-align:top}}
 .math-raw pre,.math-raw{{color:#b42318;background:#fff5f5}}
+details.raw{{margin-top:20px;border-top:1px solid #e5e7eb;padding-top:10px}}
+details.raw summary{{cursor:pointer;font-size:13px;color:#475569}}
+details.raw pre{{background:#f8fafc;border:1px solid #e2e8f0;border-radius:6px;padding:10px;overflow-x:auto;font-size:12.5px;white-space:pre-wrap}}
+#zoom-modal{{display:none;position:fixed;inset:0;background:rgba(15,23,42,.82);align-items:center;justify-content:center;z-index:999;cursor:zoom-out;padding:24px}}
+#zoom-modal img{{max-width:96vw;max-height:94vh;border-radius:6px;background:#fff}}
+@media (max-width:900px){{.split{{grid-template-columns:1fr}}.orig{{max-height:none;border-right:none;border-bottom:1px solid #dfe3e8}}}}
 </style></head>
-<body><header>{html.escape(title)}</header>
-<main><div class="card">{findings_html}<div class="parsed">{body_html}</div></div></main>
+<body><header><span>{html.escape(title)}</span>{header_note}</header>
+<main>{main_html}</main>{zoom_html}
 </body></html>
 """
 

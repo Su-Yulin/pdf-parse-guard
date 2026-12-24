@@ -12,6 +12,7 @@ class PageContext:
     genre: str = "stem_textbook"
     layer: str = "native"
     engine: str = "generic"
+    has_pdf: bool = False
     pdf_text: str = ""
     parsed_md: str = ""
     parsed_text: str = ""

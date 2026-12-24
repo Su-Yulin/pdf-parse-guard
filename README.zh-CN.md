@@ -49,7 +49,7 @@
 ### 图片保底案例（Docling / MinerU 均适用）
 
 #### 案例 4：无论哪个模型都难解对的复杂图式，只换坏块不伤好公式
-面对为了便于理解而带辅助线的分块矩阵、多层 `\underbrace` 等“几乎不可能靠纯 LaTeX 准确还原”的块，与其整本书重跑或把所有公式粗暴截图，最小范围原图保底（`fallback_crop`，默认 `auto`）只把**确定损坏**的块精准换成高清原图截图，并留下原因注释；健康的大框公式继续保留为可编辑的 LaTeX。
+面对为了便于理解而带辅助线的分块矩阵、多层 `\underbrace` 等“几乎不可能靠纯 LaTeX 准确还原”的块，与其整本书重跑或把所有公式粗暴截图，最小范围原图保底（`fallback_crop`，默认 `auto`）只把**确定损坏**的块精准换成高清原图截图，并留下原因注释；健康的大框公式继续保留为可编辑的 LaTeX。v0.1 中它作为与引擎无关的 Python 后处理模块 `pdf_parse_guard.fallback_crop` 提供，保持 Docling 与 MinerU 两套 CLI 入口完全对称。
 
 ![最小范围原图保底：带辅助线的分块矩阵替换对比](docs/assets/case_fallback_matrix_zh.png)
 
@@ -160,8 +160,8 @@ pdf-parse-guard probe path/to/book.pdf --engine docling
 # 2. 自动挑出全书最容易翻车的 6 页，并切出一个轻量小 PDF 供抽检
 pdf-parse-guard sample path/to/book.pdf --max-pages 6 --export-pdf sample.pdf
 
-# 3. 检查解析结果，并在默认浏览器自动打开左右对照 HTML 报告
-pdf-parse-guard check path/to/parsed.md --engine mineru --lang zh --html report.html --open
+# 3. 检查解析结果；传入抽检出的 4–6 页 sample.pdf 即可在浏览器打开左右对照 HTML 报告（不传 --pdf 则为单栏纯文本质检）
+pdf-parse-guard check path/to/parsed.md --pdf sample.pdf --engine mineru --lang zh --html report.html --open
 ```
 
 #### 完整命令行步骤参考
@@ -180,8 +180,8 @@ pdf-parse-guard probe path/to/book.pdf --engine mineru --config my_profile.toml
 # 挑出最容易翻车的 6 页（可选顺手切成小 PDF）
 pdf-parse-guard sample path/to/book.pdf --max-pages 6 --export-pdf sample.pdf
 
-# 检查结果并自动在默认浏览器打开 HTML 对照报告
-pdf-parse-guard check path/to/parsed.md --engine mineru --lang zh --html report.html --open
+# 检查结果并自动在默认浏览器打开左右对照 HTML 报告（--pdf 与 --json 均可选；--json 输出可直接喂给 compare）
+pdf-parse-guard check path/to/parsed.md --pdf sample.pdf --engine mineru --lang zh --html report.html --open --json > run_a_summary.json
 
 # 比较两种参数跑出来的优劣，一键输出对比表
 pdf-parse-guard compare run_a_summary.json run_b_summary.json -o compare.md
