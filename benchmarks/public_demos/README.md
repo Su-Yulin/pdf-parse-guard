@@ -11,11 +11,16 @@ To keep this MIT-licensed repository lightweight and legally clean, full third-p
 ## Reproducible Local Steps
 
 ```bash
-# 1. Inspect font health, text layer, language, genre, and suggested engine route
-pdf-parse-guard probe path/to/demo.pdf
+# 1. Inspect font health, text layer, language, genre, and engine-specific presets (choose ONE engine)
+pdf-parse-guard probe path/to/demo.pdf --engine docling
+# or:
+pdf-parse-guard probe path/to/demo.pdf --engine mineru
 
-# 2. Parse with your chosen engine (Docling or MinerU CLI), then run invariant QA
-pdf-parse-guard check path/to/parsed.md --engine mineru --lang en --html report.html
+# 2. Pick the riskiest 6 pages and slice a lightweight mini-PDF for spot-checking
+pdf-parse-guard sample path/to/demo.pdf --max-pages 6 --export-pdf sample.pdf
+
+# 3. Parse sample.pdf with your chosen engine (Docling or MinerU), then open the side-by-side HTML report
+pdf-parse-guard check path/to/parsed.md --pdf sample.pdf --engine mineru --lang en --html report.html --open
 ```
 
 *(Side-by-side comparison screenshots from these three open-license demos will be added once captured locally.)*

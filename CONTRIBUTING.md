@@ -13,3 +13,9 @@ Thank you for helping improve `pdf-parse-guard`! The default `quality-first` pro
 
 ## Adding a Custom Rule (Without Forking)
 You can register custom rules in Python via `RuleRegistry.register(...)`, or disable noisy rules in your profile TOML under `[rules].disabled`.
+
+## Local Dev & Tests
+```bash
+pip install -e ".[dev]"
+pytest -v
+```

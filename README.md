@@ -17,13 +17,58 @@ Highlights:
 
 ![pdf-parse-guard overview diagram](docs/assets/overview.svg)
 
-**Contents**: [Real Cases](#real-cases-docling-majority-mineru--universal-fallback) · [Three Operating Modes](#three-operating-modes) · [Maintained & Extensible](#built-to-be-maintained-and-extended) · [Built-in Presets](#built-in-presets-docling-and-mineru-strictly-separated) · [Quick Start](#quick-start) · [Upstream Issues](#relevant-upstream-issues) · [Benchmarks & Evidence](#benchmarks--evidence) · [Limitations & Defense Patch](#known-limitations--downstream-defense-patch) · [Contributing & License](#contributing--license)
+### Contents
+
+<table>
+  <tr>
+    <td width="33%" valign="top">
+      <a href="#real-cases-docling-majority-mineru--universal-fallback"><b>01 · Real Cases</b></a><br>
+      <sub>4 anonymized Docling / MinerU crops: glyph leaks, dropped fractions, 2.1× speedup & crop fallback</sub>
+    </td>
+    <td width="33%" valign="top">
+      <a href="#three-operating-modes"><b>02 · Three Operating Modes</b></a><br>
+      <sub>Automated runs · pre-run spot-check gate · one-prompt agent-driven iteration</sub>
+    </td>
+    <td width="33%" valign="top">
+      <a href="#built-to-be-maintained-and-extended"><b>03 · Maintained & Extensible</b></a><br>
+      <sub>Editable TOML profiles · JSON / MathML outputs · rule generalization & zero heavy deps</sub>
+    </td>
+  </tr>
+  <tr>
+    <td width="33%" valign="top">
+      <a href="#built-in-presets-docling-and-mineru-strictly-separated"><b>04 · Built-in Presets</b></a><br>
+      <sub>Docling & MinerU strictly separated: language × text layer × genre matrices</sub>
+    </td>
+    <td width="33%" valign="top">
+      <a href="#quick-start"><b>05 · Quick Start</b></a><br>
+      <sub>Agent prompts · 3-command core tour · full CLI reference</sub>
+    </td>
+    <td width="33%" valign="top">
+      <a href="#relevant-upstream-issues"><b>06 · Upstream Issues</b></a><br>
+      <sub>Docling #2963 / #2737 / #4082 & MinerU #5882 / #4742 / #1233 / #4464</sub>
+    </td>
+  </tr>
+  <tr>
+    <td width="33%" valign="top">
+      <a href="#benchmarks--evidence"><b>07 · Benchmarks & Evidence</b></a><br>
+      <sub>Anonymized A/B report · 52-sample census · EN / DE / ZH public demo sources</sub>
+    </td>
+    <td width="33%" valign="top">
+      <a href="#known-limitations--downstream-defense-patch"><b>08 · Limitations & Defense</b></a><br>
+      <sub>Clear boundaries + 4-tier downstream prompt patch for LLM / study workflows</sub>
+    </td>
+    <td width="33%" valign="top">
+      <a href="#contributing--license"><b>09 · Contributing & License</b></a><br>
+      <sub>PATCH_LEDGER rule governance · bilingual contributor guides · MIT License</sub>
+    </td>
+  </tr>
+</table>
 
 ---
 
 ## Real Cases (Docling Majority, MinerU & Universal Fallback)
 
-All case visuals will be tiny, equal-height local crops (1–2 lines, anonymized without commercial book titles).
+All case visuals are tiny, equal-height local crops (1–2 lines, anonymized without commercial book titles).
 
 ### Docling Cases
 
@@ -188,7 +233,7 @@ pytest -v
 ## Benchmarks & Evidence
 
 - **Anonymized Docling `replace_broken_text_layer` A/B Report**: [benchmarks/experiments/docling_replace_broken_ab.md](benchmarks/experiments/docling_replace_broken_ab.md) (also confirms healthy native PDFs must stay on `do_ocr=False`, as `FULL_PAGE` was **48% slower** on the healthy control).
-- **Methodology & 52-sample Census**: [benchmarks/README.md](benchmarks/README.md).
+- **Methodology & 52-sample Census**: [benchmarks/README.md](benchmarks/README.md) (strictly separates synthetic regression tests from real-world stats: `fallback_crop` `auto` flagged 27 true defects with **0 false-positive crops** on healthy large formulas).
 - **EN / DE / ZH Open-License Demo Sources**: [benchmarks/public_demos/README.md](benchmarks/public_demos/README.md).
 
 ## Known Limitations & Downstream Defense Patch
@@ -211,5 +256,5 @@ Pair parser-side guardrails with a 4-tier defense rule on the **consuming side**
 
 ## Contributing & License
 
-- See [CONTRIBUTING.md](CONTRIBUTING.md) ([中文指南](CONTRIBUTING.zh-CN.md)) and [PATCH_LEDGER.md](PATCH_LEDGER.md).
+- Want to add a generalized QA rule, share hardware-specific presets, or report a new silent-failure case? See [CONTRIBUTING.md](CONTRIBUTING.md) ([中文指南](CONTRIBUTING.zh-CN.md)) and [PATCH_LEDGER.md](PATCH_LEDGER.md).
 - Licensed under [MIT](LICENSE).

@@ -17,7 +17,52 @@
 
 ![pdf-parse-guard 全景示意图](docs/assets/overview.zh-CN.svg)
 
-**目录**：[真实案例](#真实案例它到底能拦住哪些坑) · [三种运行模式](#三种运行模式) · [维护与扩展](#为什么好维护也好扩展) · [内置预设参数库](#内置预设参数库docling-与-mineru-严格分开) · [快速开始](#快速开始) · [对应公开 Issue](#对应已公开的真实-issue) · [实测数据](#实测数据与验证说明) · [已知局限与下游防错补丁](#已知局限与下游接收端防错补丁) · [参与贡献与协议](#参与贡献与协议)
+### 文档导览
+
+<table>
+  <tr>
+    <td width="33%" valign="top">
+      <a href="#真实案例它到底能拦住哪些坑"><b>01 · 真实案例</b></a><br>
+      <sub>Docling / MinerU 4 组局部对比图：乱码、丢分母、2.1× 提速与原图保底</sub>
+    </td>
+    <td width="33%" valign="top">
+      <a href="#三种运行模式"><b>02 · 三种运行模式</b></a><br>
+      <sub>全自动正式处理 · 跑前抽检把关 · 配合 Agent 一句话持续迭代</sub>
+    </td>
+    <td width="33%" valign="top">
+      <a href="#为什么好维护也好扩展"><b>03 · 维护与扩展</b></a><br>
+      <sub>个人 TOML 配置 · JSON / MathML 输出 · 规则自动泛化与零重型依赖</sub>
+    </td>
+  </tr>
+  <tr>
+    <td width="33%" valign="top">
+      <a href="#内置预设参数库docling-与-mineru-严格分开"><b>04 · 内置预设参数库</b></a><br>
+      <sub>Docling 与 MinerU 严格分开：语言 × 文本层 × 材料类型完整矩阵</sub>
+    </td>
+    <td width="33%" valign="top">
+      <a href="#快速开始"><b>05 · 快速开始</b></a><br>
+      <sub>Agent 一句话提示词 · 3 条命令体验核心功能 · 完整 CLI 参考</sub>
+    </td>
+    <td width="33%" valign="top">
+      <a href="#对应已公开的真实-issue"><b>06 · 对应公开 Issue</b></a><br>
+      <sub>对标 Docling #2963 / #2737 / #4082 与 MinerU #5882 / #4742 等</sub>
+    </td>
+  </tr>
+  <tr>
+    <td width="33%" valign="top">
+      <a href="#实测数据与验证说明"><b>07 · 实测数据与验证</b></a><br>
+      <sub>A/B 脱敏实验报告 · 52 份样本普查 · 英/德/中三语公开演示源</sub>
+    </td>
+    <td width="33%" valign="top">
+      <a href="#已知局限与下游接收端防错补丁"><b>08 · 已知局限与防错补丁</b></a><br>
+      <sub>工具边界说明 + 下游 LLM / 学习 skill 的 4 级解析稿防御提示词</sub>
+    </td>
+    <td width="33%" valign="top">
+      <a href="#参与贡献与协议"><b>09 · 参与贡献与协议</b></a><br>
+      <sub>规则泛化账本 PATCH_LEDGER · 双语贡献指南 · MIT 协议</sub>
+    </td>
+  </tr>
+</table>
 
 ---
 
