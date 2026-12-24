@@ -91,7 +91,7 @@ def load_summary_items(specs: list[str]) -> list[tuple[str, dict[str, Any]]]:
             label, path_s = raw.split("=", 1)
         else:
             label, path_s = "", raw
-        data = json.loads(Path(path_s).expanduser().resolve().read_text(encoding="utf-8"))
+        data = json.loads(Path(path_s).expanduser().resolve().read_text(encoding="utf-8-sig"))
         norm = _normalize_summary(data, path_s)
         items.append((label or _engine_label(norm), norm))
     return items
