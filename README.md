@@ -17,6 +17,8 @@ Highlights:
 
 ![pdf-parse-guard overview diagram](docs/assets/overview.svg)
 
+**Contents**: [Real Cases](#real-cases-docling-majority-mineru--universal-fallback) · [Three Operating Modes](#three-operating-modes) · [Maintained & Extensible](#built-to-be-maintained-and-extended) · [Built-in Presets](#built-in-presets-docling-and-mineru-strictly-separated) · [Quick Start](#quick-start) · [Upstream Issues](#relevant-upstream-issues) · [Benchmarks & Evidence](#benchmarks--evidence) · [Limitations & Defense Patch](#known-limitations--downstream-defense-patch) · [Contributing & License](#contributing--license)
+
 ---
 
 ## Real Cases (Docling Majority, MinerU & Universal Fallback)
