@@ -6,7 +6,7 @@
 
 ![旧字体映射失败真实案例：Docling 把 ≠ 漏成 HS11005 并把公式甩到段末](docs/assets/hero_silent_swap_zh.png)
 
-很多时候，解析器一路绿灯静默输出（带自检打分的也照样给出 `parse_score = 1.0 / EXCELLENT`），打开却发现 `≠` 变成了 `HS11005` 或 `3`、行内公式被甩到段末、表格多层繁分数丢了分母——**一版再版、排版装饰繁杂的经典教科书**尤甚。
+很多时候，解析器一路绿灯静默输出（带自检打分的也照样给出 `parse_score = 1.0 / EXCELLENT`），打开却发现 `≠` 变成了 `HS11005` 或 `3`、行内公式被甩到段末、表格多层繁分数丢了分母——**一版再版、为便于人类理解而不断加入装饰性排版的经典教科书**尤甚。
 
 `pdf-parse-guard` 不替代原引擎（与防注入工具 `pdfguardrail` 无关），几乎不增加额外耗时；它最初用于本地将电子书转成省 token 的 LLM 可读格式并配合学习 skill 使用，现开源供社区共用和完善。*(跨引擎自动路由的第二个仓库正在另行开发中。)*
 
@@ -243,7 +243,7 @@ pytest -v
 
 | 项目 | 相关 Issue | `pdf-parse-guard` 提供的补充保护 |
 | --- | --- | --- |
-| Docling | [#2963](https://github.com/docling-project/docling/issues/2963)（坏文本层自动回退 OCR） | 提前探测缺 `/ToUnicode` / `/Type3` / PUA，补上原生开关漏检的盲区 |
+| Docling | [#2963](https://github.com/docling-project/docling/issues/2963)（坏文本层自动回退 OCR） | 提前探测缺 `/ToUnicode` / `/Type3` / PUA（Unicode 私用区：字体用来塞特殊符号的非标准码位，解析时常变成乱码或方框），补上原生开关漏检的盲区 |
 | Docling | [#2737](https://github.com/docling-project/docling/issues/2737)（表格内仍泄漏 `GLYPH`） | 解析后 Unicode/PUA 复检 + 最小范围原图保底 |
 | Docling | [#4082](https://github.com/docling-project/docling/issues/4082)（构造后赋值失效） | 输出的 Python 代码示例统一采用安全的构造级传参 |
 | MinerU | [#5882](https://github.com/opendatalab/MinerU/issues/5882)（4.4.6 退化出 `rowspan=465` 表格） | 展开 HTML `<table>` 二维网格检查，拦截跨行跨列溢出（`>50`）与错列 |

@@ -6,7 +6,7 @@
 
 ![Real legacy font leak case: Docling emits HS11005 and shoves inline formulas to the paragraph end](docs/assets/hero_silent_swap_en.png)
 
-Parsers often finish silently with all-clear flags (even `parse_score = 1.0 / EXCELLENT`), yet turn `≠` into `HS11005` or `3`, push inline math to the end of a paragraph, or drop denominators from nested table fractions — especially in **classic, repeatedly re-edited textbooks with decorative layouts**.
+Parsers often finish silently with all-clear flags (even `parse_score = 1.0 / EXCELLENT`), yet turn `≠` into `HS11005` or `3`, push inline math to the end of a paragraph, or drop denominators from nested table fractions — especially in **classic multi-edition textbooks with decorative layouts that aid human understanding**.
 
 `pdf-parse-guard` does not replace your engine (and is unrelated to prompt-injection filters like `pdfguardrail`), adds negligible overhead, and works out of the box with separated presets for Docling and MinerU. *(A separate repository for cross-engine auto-routing is currently in development.)*
 
@@ -222,7 +222,7 @@ pytest -v
 
 | Project | Issue | How `pdf-parse-guard` helps |
 | --- | --- | --- |
-| Docling | [#2963](https://github.com/docling-project/docling/issues/2963) | Detects missing `/ToUnicode`, `/Type3`, and PUA before parsing |
+| Docling | [#2963](https://github.com/docling-project/docling/issues/2963) | Detects missing `/ToUnicode`, `/Type3`, and PUA (Private Use Area: non-standard font code points that often decode as garbled boxes) before parsing |
 | Docling | [#2737](https://github.com/docling-project/docling/issues/2737) | Post-parse Unicode/PUA QA + minimal fallback crops |
 | Docling | [#4082](https://github.com/docling-project/docling/issues/4082) | Emits constructor-safe `RapidOcrOptions(...)` Python snippets |
 | MinerU | [#5882](https://github.com/opendatalab/MinerU/issues/5882) | Expands HTML `<table>` grids to catch `rowspan`/`colspan` overflow (`>50`) |
