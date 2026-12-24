@@ -1,0 +1,168 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1120 470" width="1120" height="470">
+  <defs>
+    <style>
+      .t { font-family: 'Segoe UI', Arial, sans-serif; }
+      .m { font-family: 'Consolas', 'Courier New', monospace; }
+    </style>
+    <marker id="arrMain" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M 1 1 L 9 5 L 1 9 z" fill="#2563EB"/>
+    </marker>
+    <marker id="arrGreen" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6.5" markerHeight="6.5" orient="auto-start-reverse">
+      <path d="M 1 1 L 9 5 L 1 9 z" fill="#059669"/>
+    </marker>
+    <marker id="arrRed" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6.5" markerHeight="6.5" orient="auto-start-reverse">
+      <path d="M 1 1 L 9 5 L 1 9 z" fill="#DC2626"/>
+    </marker>
+    <filter id="sh" x="-6%" y="-6%" width="112%" height="116%">
+      <feDropShadow dx="0" dy="3" stdDeviation="3.5" flood-color="#0F172A" flood-opacity="0.1"/>
+    </filter>
+  </defs>
+
+  <rect width="1120" height="470" rx="14" fill="#F8FAFC"/>
+  <rect x="0.75" y="0.75" width="1118.5" height="468.5" rx="13.5" fill="none" stroke="#E2E8F0" stroke-width="1.5"/>
+
+  <text x="34" y="38" class="t" font-size="18" font-weight="700" fill="#0F172A">Extensible Design: Material-Type Cube × Rule Containers</text>
+  <text x="546" y="38" class="t" font-size="13" fill="#64748B">Slide corners in or fade them out via TOML — no core edits required</text>
+
+  <!-- LEFT: 3x3x3 Rubik's Cube -->
+  <g transform="translate(26, 20)">
+    <text x="195" y="64" text-anchor="middle" class="t" font-size="14.5" font-weight="700" fill="#1E3A8A">1. Material Type Library (3D Cube)</text>
+    <text x="195" y="84" text-anchor="middle" class="t" font-size="11.5" fill="#64748B">Each cubelet = one Language × Text Layer × Genre slot</text>
+
+    <g stroke="#FFFFFF" stroke-width="2" stroke-linejoin="round">
+      <polygon points="195,132 231,151 195,170 159,151" fill="#60A5FA"/>
+      <polygon points="231,151 267,170 231,189 195,170" fill="#3B82F6"/>
+      <polygon points="159,151 195,170 159,189 123,170" fill="#93C5FD"/>
+      <polygon points="195,170 231,189 195,208 159,189" fill="#60A5FA"/>
+      <polygon points="123,170 159,189 123,208 87,189" fill="#BFDBFE"/>
+      <polygon points="159,189 195,208 159,227 123,208" fill="#60A5FA"/>
+      <polygon points="195,208 231,227 195,246 159,227" fill="#2563EB"/>
+      <polygon points="231,189 267,208 231,227 195,208" fill="#3B82F6"/>
+      <polygon points="267,170 303,189 267,208 231,189" fill="#ECFDF5" stroke="#059669" stroke-width="2" stroke-dasharray="5 3"/>
+
+      <polygon points="87,189 123,208 123,242 87,223" fill="#1D4ED8"/>
+      <polygon points="123,208 159,227 159,261 123,242" fill="#2563EB"/>
+      <polygon points="159,227 195,246 195,280 159,261" fill="#1E40AF"/>
+      <polygon points="87,223 123,242 123,276 87,257" fill="#2563EB"/>
+      <polygon points="123,242 159,261 159,295 123,276" fill="#3B82F6"/>
+      <polygon points="159,261 195,280 195,314 159,295" fill="#1D4ED8"/>
+      <polygon points="87,257 123,276 123,310 87,291" fill="#1E40AF"/>
+      <polygon points="123,276 159,295 159,329 123,310" fill="#2563EB"/>
+      <polygon points="159,295 195,314 195,348 159,329" fill="#FEE2E2" stroke="#DC2626" stroke-width="1.8" stroke-dasharray="4 3"/>
+
+      <polygon points="195,246 231,227 231,261 195,280" fill="#6D28D9"/>
+      <polygon points="231,227 267,208 267,242 231,261" fill="#7C3AED"/>
+      <polygon points="267,208 303,189 303,223 267,242" fill="#ECFDF5" stroke="#059669" stroke-width="1.8" stroke-dasharray="4 3"/>
+      <polygon points="195,280 231,261 231,295 195,314" fill="#5B21B6"/>
+      <polygon points="231,261 267,242 267,276 231,295" fill="#6D28D9"/>
+      <polygon points="267,242 303,223 303,257 267,276" fill="#7C3AED"/>
+      <polygon points="195,314 231,295 231,329 195,348" fill="#FEE2E2" stroke="#DC2626" stroke-width="1.8" stroke-dasharray="4 3"/>
+      <polygon points="231,295 267,276 267,310 231,329" fill="#5B21B6"/>
+      <polygon points="267,276 303,257 303,291 267,310" fill="#6D28D9"/>
+    </g>
+
+    <g transform="translate(38, -42)" filter="url(#sh)">
+      <polygon points="267,170 303,189 267,208 231,189" fill="#34D399" stroke="#FFFFFF" stroke-width="1.8"/>
+      <polygon points="231,189 267,208 267,242 231,223" fill="#059669" stroke="#FFFFFF" stroke-width="1.8"/>
+      <polygon points="267,208 303,189 303,223 267,242" fill="#047857" stroke="#FFFFFF" stroke-width="1.8"/>
+      <text x="267" y="193" text-anchor="middle" class="t" font-size="14" font-weight="700" fill="#FFFFFF">+</text>
+    </g>
+    <line x1="298" y1="158" x2="275" y2="176" stroke="#059669" stroke-width="2.4" stroke-dasharray="4 3" marker-end="url(#arrGreen)"/>
+    <text x="316" y="120" class="t" font-size="11.5" font-weight="700" fill="#065F46">Add new type</text>
+
+    <polygon points="195,208 231,227 195,246 159,227" fill="none" stroke="#FBBF24" stroke-width="3.2"/>
+
+    <text x="148" y="362" text-anchor="end" class="t" font-size="11" font-weight="700" fill="#B91C1C">Fade / retire corner</text>
+    <line x1="153" y1="357" x2="176" y2="338" stroke="#DC2626" stroke-width="1.6" stroke-dasharray="4 3" marker-end="url(#arrRed)"/>
+
+    <text x="72" y="255" text-anchor="end" class="t" font-size="12" font-weight="700" fill="#1E3A8A">Layer</text>
+    <text x="72" y="272" text-anchor="end" class="m" font-size="10" fill="#64748B">native/scan</text>
+    <text x="318" y="255" class="t" font-size="12" font-weight="700" fill="#5B21B6">Lang</text>
+    <text x="318" y="272" class="m" font-size="10" fill="#64748B">de/zh/en</text>
+    <text x="200" y="388" text-anchor="middle" class="t" font-size="12" font-weight="700" fill="#334155">Genre (textbook / handbook / dict / slides…)</text>
+  </g>
+
+  <!-- Connector (clean empty lane, zero overlap) -->
+  <path d="M 225 268 C 280 398, 420 402, 558 320" fill="none" stroke="#2563EB" stroke-width="2.8" stroke-dasharray="7 4" marker-end="url(#arrMain)"/>
+  <rect x="330" y="362" width="122" height="28" rx="14" fill="#EFF6FF" stroke="#60A5FA" stroke-width="1.5"/>
+  <text x="391" y="380.5" text-anchor="middle" class="t" font-size="11.5" font-weight="700" fill="#1E40AF">Rule container</text>
+
+  <!-- RIGHT: Long Rule Container Bar -->
+  <g transform="translate(448, 20)">
+    <text x="315" y="64" text-anchor="middle" class="t" font-size="14.5" font-weight="700" fill="#0F172A">2. Modular Rule Container Bar for Selected Sub-Type</text>
+    <text x="315" y="84" text-anchor="middle" class="t" font-size="11.5" fill="#64748B">Each segment = an independently toggleable rule from the Rule Registry</text>
+
+    <g transform="translate(0, 14)" opacity="0.72">
+      <polygon points="10,168 32,152 104,152 82,168" fill="#FEE2E2" stroke="#DC2626" stroke-width="1.8" stroke-dasharray="5 3"/>
+      <rect x="10" y="168" width="72" height="92" rx="4" fill="#FEF2F2" stroke="#DC2626" stroke-width="1.8" stroke-dasharray="5 3"/>
+      <polygon points="82,168 104,152 104,244 82,260" fill="#FECACA" stroke="#DC2626" stroke-width="1.6" stroke-dasharray="5 3"/>
+      <text x="46" y="206" text-anchor="middle" class="t" font-size="12" font-weight="700" fill="#B91C1C">Noisy</text>
+      <text x="46" y="226" text-anchor="middle" class="t" font-size="11" fill="#991B1B">disabled</text>
+      <text x="46" y="246" text-anchor="middle" class="m" font-size="12" fill="#DC2626">−</text>
+    </g>
+    <line x1="68" y1="298" x2="26" y2="298" stroke="#DC2626" stroke-width="2" stroke-dasharray="4 3" marker-end="url(#arrRed)"/>
+    <text x="46" y="318" text-anchor="middle" class="t" font-size="11" font-weight="700" fill="#B91C1C">Remove / mute</text>
+
+    <g filter="url(#sh)">
+      <polygon points="118,162 140,146 218,146 196,162" fill="#93C5FD" stroke="#FFFFFF" stroke-width="1.5"/>
+      <rect x="118" y="162" width="78" height="96" fill="#2563EB" stroke="#FFFFFF" stroke-width="1.5"/>
+      <line x1="131" y1="168" x2="131" y2="252" stroke="#1D4ED8" stroke-width="2"/>
+      <line x1="183" y1="168" x2="183" y2="252" stroke="#1D4ED8" stroke-width="2"/>
+      <text x="157" y="204" text-anchor="middle" class="t" font-size="13" font-weight="700" fill="#FFFFFF">Font</text>
+      <text x="157" y="223" text-anchor="middle" class="t" font-size="13" font-weight="700" fill="#FFFFFF">Health</text>
+    </g>
+
+    <g filter="url(#sh)">
+      <polygon points="198,162 220,146 298,146 276,162" fill="#FCD34D" stroke="#FFFFFF" stroke-width="1.5"/>
+      <rect x="198" y="162" width="78" height="96" fill="#D97706" stroke="#FFFFFF" stroke-width="1.5"/>
+      <line x1="211" y1="168" x2="211" y2="252" stroke="#B45309" stroke-width="2"/>
+      <line x1="263" y1="168" x2="263" y2="252" stroke="#B45309" stroke-width="2"/>
+      <text x="237" y="204" text-anchor="middle" class="t" font-size="13" font-weight="700" fill="#FFFFFF">Table</text>
+      <text x="237" y="223" text-anchor="middle" class="t" font-size="13" font-weight="700" fill="#FFFFFF">Grid</text>
+    </g>
+
+    <g filter="url(#sh)">
+      <polygon points="278,162 300,146 378,146 356,162" fill="#C4B5FD" stroke="#FFFFFF" stroke-width="1.5"/>
+      <rect x="278" y="162" width="78" height="96" fill="#7C3AED" stroke="#FFFFFF" stroke-width="1.5"/>
+      <line x1="291" y1="168" x2="291" y2="252" stroke="#6D28D9" stroke-width="2"/>
+      <line x1="343" y1="168" x2="343" y2="252" stroke="#6D28D9" stroke-width="2"/>
+      <text x="317" y="204" text-anchor="middle" class="t" font-size="13" font-weight="700" fill="#FFFFFF">Math</text>
+      <text x="317" y="223" text-anchor="middle" class="t" font-size="13" font-weight="700" fill="#FFFFFF">Bounds</text>
+    </g>
+
+    <g filter="url(#sh)">
+      <polygon points="358,162 380,146 458,146 436,162" fill="#38BDF8" stroke="#FFFFFF" stroke-width="1.5"/>
+      <rect x="358" y="162" width="78" height="96" fill="#0284C7" stroke="#FFFFFF" stroke-width="1.5"/>
+      <polygon points="436,162 458,146 458,242 436,258" fill="#0369A1" stroke="#FFFFFF" stroke-width="1.5"/>
+      <line x1="371" y1="168" x2="371" y2="252" stroke="#0369A1" stroke-width="2"/>
+      <line x1="423" y1="168" x2="423" y2="252" stroke="#0369A1" stroke-width="2"/>
+      <text x="397" y="204" text-anchor="middle" class="t" font-size="13" font-weight="700" fill="#FFFFFF">Umlaut</text>
+      <text x="397" y="223" text-anchor="middle" class="t" font-size="13" font-weight="700" fill="#FFFFFF">&amp; Enc</text>
+    </g>
+
+    <rect x="448" y="162" width="74" height="96" rx="4" fill="#ECFDF5" stroke="#059669" stroke-width="1.8" stroke-dasharray="5 3"/>
+    <text x="485" y="214" text-anchor="middle" class="t" font-size="11" fill="#059669">Open slot</text>
+
+    <g transform="translate(534, -22)" filter="url(#sh)">
+      <polygon points="0,162 22,146 98,146 76,162" fill="#6EE7B7" stroke="#FFFFFF" stroke-width="1.6"/>
+      <rect x="0" y="162" width="76" height="96" rx="3" fill="#059669" stroke="#FFFFFF" stroke-width="1.6"/>
+      <polygon points="76,162 98,146 98,242 76,258" fill="#047857" stroke="#FFFFFF" stroke-width="1.6"/>
+      <text x="38" y="200" text-anchor="middle" class="t" font-size="13" font-weight="700" fill="#FFFFFF">Custom</text>
+      <text x="38" y="220" text-anchor="middle" class="t" font-size="13" font-weight="700" fill="#FFFFFF">Rule</text>
+      <text x="38" y="243" text-anchor="middle" class="t" font-size="14" font-weight="700" fill="#D1FAE5">+</text>
+    </g>
+    <line x1="532" y1="194" x2="498" y2="202" stroke="#059669" stroke-width="2.2" stroke-dasharray="4 3" marker-end="url(#arrGreen)"/>
+    <text x="572" y="294" text-anchor="middle" class="t" font-size="11" font-weight="700" fill="#065F46">Slide in new rule</text>
+
+    <rect x="116" y="264" width="406" height="10" rx="5" fill="#CBD5E1"/>
+    <circle cx="152" cy="278" r="5" fill="#475569"/>
+    <circle cx="272" cy="278" r="5" fill="#475569"/>
+    <circle cx="392" cy="278" r="5" fill="#475569"/>
+    <circle cx="486" cy="278" r="5" fill="#475569"/>
+
+    <rect x="116" y="316" width="496" height="78" rx="11" fill="#F5F3FF" stroke="#A78BFA" stroke-width="1.8"/>
+    <text x="136" y="344" class="t" font-size="13.5" font-weight="700" fill="#5B21B6">PATCH_LEDGER.md · Generalization Rule</text>
+    <text x="136" y="368" class="t" font-size="11.5" fill="#334155">At ≥ 3 un-generalized patches → generalize into a reusable rule container + tests</text>
+    <text x="136" y="384" class="m" font-size="10.5" fill="#6D28D9">Docling and MinerU each maintain their own separate cube &amp; rule profile</text>
+  </g>
+</svg>

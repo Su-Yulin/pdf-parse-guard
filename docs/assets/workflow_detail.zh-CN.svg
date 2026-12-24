@@ -1,0 +1,141 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1120 430" width="1120" height="430">
+  <defs>
+    <style>
+      .t { font-family: 'Microsoft YaHei', 'PingFang SC', 'Segoe UI', sans-serif; }
+      .m { font-family: 'Consolas', 'Courier New', monospace; }
+    </style>
+    <marker id="arr" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M 1 1 L 9 5 L 1 9 z" fill="#475569"/>
+    </marker>
+    <marker id="arrG" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M 1 1 L 9 5 L 1 9 z" fill="#059669"/>
+    </marker>
+    <marker id="arrR" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M 1 1 L 9 5 L 1 9 z" fill="#DC2626"/>
+    </marker>
+    <filter id="sh" x="-4%" y="-6%" width="108%" height="118%">
+      <feDropShadow dx="0" dy="2" stdDeviation="3" flood-color="#0F172A" flood-opacity="0.06"/>
+    </filter>
+  </defs>
+
+  <rect width="1120" height="430" rx="14" fill="#F8FAFC"/>
+  <rect x="0.75" y="0.75" width="1118.5" height="428.5" rx="13.5" fill="none" stroke="#E2E8F0" stroke-width="1.5"/>
+
+  <text x="34" y="38" class="t" font-size="16" font-weight="700" fill="#0F172A">工作流关键细节（三个核心机制）</text>
+  <text x="305" y="38" class="t" font-size="12.5" fill="#64748B">把速度、独立性与克制兜底拆开看</text>
+
+  <!-- Pillar 1: 1-2s Probe -->
+  <g filter="url(#sh)">
+    <rect x="34" y="64" width="300" height="330" rx="13" fill="#FFFFFF" stroke="#93C5FD" stroke-width="2"/>
+    <rect x="34" y="64" width="300" height="42" rx="12" fill="#EFF6FF"/>
+    <rect x="34" y="92" width="300" height="14" fill="#EFF6FF"/>
+    <text x="52" y="91" class="t" font-size="14" font-weight="700" fill="#1E3A8A">① 1–2 秒前置字体体检</text>
+    <text x="278" y="91" text-anchor="middle" class="m" font-size="11" font-weight="700" fill="#2563EB">probe</text>
+
+    <rect x="52" y="124" width="264" height="72" rx="9" fill="#F8FAFC" stroke="#CBD5E1" stroke-width="1.2"/>
+    <text x="66" y="147" class="t" font-size="12.5" font-weight="700" fill="#0F172A">只扫 PDF 字体表与少量采样页</text>
+    <text x="66" y="168" class="m" font-size="11" fill="#475569">/ToUnicode · /Type3 · PUA 比例</text>
+    <text x="66" y="186" class="t" font-size="11" fill="#64748B">零重型模型 · 几乎无额外耗时</text>
+
+    <line x1="184" y1="196" x2="184" y2="222" stroke="#475569" stroke-width="1.8" marker-end="url(#arr)"/>
+
+    <rect x="52" y="226" width="264" height="90" rx="9" fill="#EFF6FF" stroke="#BFDBFE" stroke-width="1.2"/>
+    <text x="66" y="249" class="t" font-size="12.5" font-weight="700" fill="#1E3A8A">自动输出三项判定</text>
+    <text x="66" y="272" class="t" font-size="12" fill="#334155">• 语言：<tspan class="m" font-size="11" fill="#1D4ED8">de / zh / en / multi</tspan></text>
+    <text x="66" y="292" class="t" font-size="12" fill="#334155">• 文本层：<tspan class="m" font-size="11" fill="#1D4ED8">native / broken / scan</tspan></text>
+    <text x="66" y="311" class="t" font-size="12" fill="#334155">• 材料类型：<tspan class="m" font-size="11" fill="#1D4ED8">stem / handbook / dict…</tspan></text>
+
+    <rect x="52" y="330" width="264" height="46" rx="8" fill="#FEF2F2" stroke="#FECACA" stroke-width="1.2"/>
+    <text x="66" y="350" class="t" font-size="11.5" font-weight="700" fill="#B91C1C">提前拦住坏字体</text>
+    <text x="66" y="367" class="t" font-size="11" fill="#7F1D1D">避免白跑半小时才发现错码</text>
+  </g>
+
+  <!-- Arrow 1 -> 2 -->
+  <line x1="336" y1="229" x2="366" y2="229" stroke="#475569" stroke-width="2.2" marker-end="url(#arr)"/>
+
+  <!-- Pillar 2: Separate Dual-Engine Preset Stores -->
+  <g filter="url(#sh)">
+    <rect x="371" y="64" width="356" height="330" rx="13" fill="#FFFFFF" stroke="#CBD5E1" stroke-width="2"/>
+    <rect x="371" y="64" width="356" height="42" rx="12" fill="#F1F5F9"/>
+    <rect x="371" y="92" width="356" height="14" fill="#F1F5F9"/>
+    <text x="389" y="91" class="t" font-size="14" font-weight="700" fill="#0F172A">② 双引擎独立参数库</text>
+    <rect x="576" y="75" width="136" height="22" rx="11" fill="#FFFFFF" stroke="#94A3B8" stroke-width="1"/>
+    <text x="644" y="90" text-anchor="middle" class="t" font-size="10.5" font-weight="700" fill="#334155">显式二选一 · 不混用</text>
+
+    <!-- Left: Docling store -->
+    <rect x="387" y="122" width="154" height="202" rx="10" fill="#EFF6FF" stroke="#60A5FA" stroke-width="1.6"/>
+    <text x="464" y="146" text-anchor="middle" class="m" font-size="13" font-weight="700" fill="#1D4ED8">Docling</text>
+    <text x="464" y="164" text-anchor="middle" class="t" font-size="10.5" fill="#1E40AF">语言 × 文本层 × 类型</text>
+    <line x1="401" y1="176" x2="527" y2="176" stroke="#BFDBFE" stroke-width="1"/>
+    <text x="401" y="198" class="m" font-size="10.5" fill="#1E293B">do_ocr / ocr_mode</text>
+    <text x="401" y="218" class="m" font-size="10.5" fill="#1E293B">replace_broken_*</text>
+    <text x="401" y="238" class="m" font-size="10.5" fill="#1E293B">ocr_lang (iso:de)</text>
+    <text x="401" y="258" class="m" font-size="10.5" fill="#1E293B">table_mode=accurate</text>
+    <text x="401" y="278" class="m" font-size="10.5" fill="#1E293B">formula / code 开关</text>
+    <rect x="401" y="294" width="126" height="20" rx="4" fill="#DBEAFE"/>
+    <text x="464" y="308" text-anchor="middle" class="m" font-size="9.5" fill="#1E40AF">--engine docling</text>
+
+    <!-- Strict divider -->
+    <line x1="549" y1="128" x2="549" y2="318" stroke="#94A3B8" stroke-width="1.5" stroke-dasharray="5 4"/>
+
+    <!-- Right: MinerU store -->
+    <rect x="557" y="122" width="154" height="202" rx="10" fill="#F5F3FF" stroke="#A78BFA" stroke-width="1.6"/>
+    <text x="634" y="146" text-anchor="middle" class="m" font-size="13" font-weight="700" fill="#6D28D9">MinerU</text>
+    <text x="634" y="164" text-anchor="middle" class="t" font-size="10.5" fill="#5B21B6">文本层 × 类型</text>
+    <line x1="571" y1="176" x2="697" y2="176" stroke="#DDD6FE" stroke-width="1"/>
+    <text x="571" y="198" class="m" font-size="10.5" fill="#1E293B">ocr_mode (txt/ocr)</text>
+    <text x="571" y="218" class="m" font-size="10.5" fill="#1E293B">tier: flash / basic</text>
+    <text x="571" y="238" class="m" font-size="10.5" fill="#1E293B">  standard / advanced</text>
+    <text x="571" y="258" class="m" font-size="10.5" fill="#1E293B">disable_img_analysis</text>
+    <text x="571" y="278" class="m" font-size="10.5" fill="#1E293B">export_middle_json</text>
+    <rect x="571" y="294" width="126" height="20" rx="4" fill="#EDE9FE"/>
+    <text x="634" y="308" text-anchor="middle" class="m" font-size="9.5" fill="#5B21B6">--engine mineru</text>
+
+    <!-- Bottom bar -->
+    <rect x="387" y="336" width="324" height="40" rx="8" fill="#F8FAFC" stroke="#CBD5E1" stroke-width="1.2"/>
+    <text x="549" y="361" text-anchor="middle" class="t" font-size="11.5" fill="#334155">各自参数空间不同 · v0.1 本版本不做跨引擎自动切换</text>
+  </g>
+
+  <!-- Arrow 2 -> 3 -->
+  <line x1="729" y1="229" x2="759" y2="229" stroke="#475569" stroke-width="2.2" marker-end="url(#arr)"/>
+
+  <!-- Pillar 3: Highlighted fallback_crop -->
+  <g filter="url(#sh)">
+    <rect x="764" y="64" width="322" height="330" rx="13" fill="#ECFDF5" stroke="#059669" stroke-width="2.4"/>
+    <rect x="764" y="64" width="322" height="42" rx="12" fill="#D1FAE5"/>
+    <rect x="764" y="92" width="322" height="14" fill="#D1FAE5"/>
+    <text x="782" y="91" class="t" font-size="14" font-weight="700" fill="#065F46">③ 必要时原图兜底</text>
+    <text x="1014" y="91" text-anchor="middle" class="m" font-size="10.5" font-weight="700" fill="#047857">fallback_crop</text>
+
+    <!-- Top input -->
+    <rect x="810" y="124" width="230" height="44" rx="9" fill="#FFFFFF" stroke="#6EE7B7" stroke-width="1.4"/>
+    <text x="925" y="151" text-anchor="middle" class="t" font-size="12.5" font-weight="700" fill="#0F172A">解析后单块健康检查（auto）</text>
+
+    <!-- Branch arrows -->
+    <path d="M 865 168 L 838 202" fill="none" stroke="#DC2626" stroke-width="2" marker-end="url(#arrR)"/>
+    <path d="M 985 168 L 1012 202" fill="none" stroke="#059669" stroke-width="2" marker-end="url(#arrG)"/>
+
+    <text x="822" y="191" class="t" font-size="10.5" font-weight="700" fill="#DC2626">确定损坏</text>
+    <text x="1008" y="191" class="t" font-size="10.5" font-weight="700" fill="#059669">健康</text>
+
+    <!-- Left outcome: Broken -->
+    <rect x="780" y="208" width="142" height="114" rx="9" fill="#FFFFFF" stroke="#FCA5A5" stroke-width="1.6"/>
+    <text x="851" y="232" text-anchor="middle" class="t" font-size="12" font-weight="700" fill="#B91C1C">替换为原图截图</text>
+    <rect x="802" y="244" width="98" height="32" rx="4" fill="#FEF2F2" stroke="#F87171" stroke-width="1"/>
+    <text x="851" y="264" text-anchor="middle" class="m" font-size="9.5" fill="#991B1B">crop_formula_*.png</text>
+    <text x="851" y="294" text-anchor="middle" class="t" font-size="10.5" fill="#475569">+ 嵌入原因注释</text>
+    <text x="851" y="311" text-anchor="middle" class="t" font-size="10" fill="#64748B">供人或视觉模型核对</text>
+
+    <!-- Right outcome: Healthy -->
+    <rect x="930" y="208" width="140" height="114" rx="9" fill="#FFFFFF" stroke="#6EE7B7" stroke-width="1.6"/>
+    <text x="1000" y="232" text-anchor="middle" class="t" font-size="12" font-weight="700" fill="#047857">原样保留文本</text>
+    <rect x="950" y="244" width="100" height="32" rx="4" fill="#ECFDF5" stroke="#34D399" stroke-width="1"/>
+    <text x="1000" y="264" text-anchor="middle" class="m" font-size="10.5" font-weight="700" fill="#065F46">LaTeX / MD</text>
+    <text x="1000" y="294" text-anchor="middle" class="t" font-size="10.5" fill="#475569">不误伤大框好公式</text>
+    <text x="1000" y="311" text-anchor="middle" class="t" font-size="10" fill="#64748B">继续节省 token</text>
+
+    <!-- Evidence note -->
+    <rect x="780" y="336" width="290" height="40" rx="8" fill="#FFFFFF" stroke="#A7F3D0" stroke-width="1.2"/>
+    <text x="925" y="361" text-anchor="middle" class="t" font-size="11.5" fill="#065F46">52 份样本普查：命中 27 处真坏块 · 健康大框 0 误伤</text>
+  </g>
+</svg>

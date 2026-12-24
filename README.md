@@ -2,26 +2,20 @@
 
 [English](README.md) | [简体中文](README.zh-CN.md)
 
-**Have you ever spent half an hour converting a textbook, only to find `≠` silently turned into `3`, inline formulas shoved to the end of the paragraph, or multi-level fractions inside an engineering table quietly losing their denominators — while the parser still reported `parse_score = 1.0 (EXCELLENT)`?**
+**After converting a textbook, the parser finishes silently with all-clear flags (even parsers with self-scoring still report `parse_score = 1.0 / EXCELLENT`). Yet when you inspect the output, Docling has turned `≠` into the glyph code `HS11005` (or digit `3`) and shoved inline formulas to the paragraph end — while MinerU quietly drops denominators from nested fractions inside engineering tables.**
 
-> **[Image Placeholder #1 · Compact Opening Pain-Point Comparison (3 equal-height panels)]**
-> - **Goal**: Explain silent PDF parsing corruption in 3 seconds.
-> - **Content**: Tiny 1–2 line crop from a PDF using proprietary math fonts (`PearsonMATHPRO*` without `/ToUnicode`), comparing **Original PDF | Default Parse (`HXXXXX` / wrong glyph) | After Preflight OCR**.
-> - **Status**: Awaiting user confirmation before rendering.
+![Real legacy font leak case: Docling emits HS11005 and shoves inline formulas to the paragraph end](docs/assets/hero_silent_swap_en.png)
 
-These quiet failures are far worse than hard crashes: you either waste hours debugging or unknowingly feed corrupted formulas and tables into your knowledge base and downstream LLMs (RAG). **Classic, repeatedly re-edited textbooks with decorative typography and callout layouts** tend to break the hardest.
+These quiet failures — looking completely fine on the surface while containing serious errors inside — are far worse than hard crashes: you either waste hours debugging or unknowingly feed corrupted formulas and tables into your knowledge base and downstream workflows. **Classic, repeatedly re-edited textbooks with decorative typography and callout layouts** tend to break the hardest.
 
-**Docling** and **MinerU** each have clear strengths and limitations. I originally put together `pdf-parse-guard` as a lightweight guardrail to convert ebooks locally into cleaner, token-efficient formats for LLM reading and study skills without constantly hitting silent parser failures. I am open-sourcing it so others can benefit and help improve it across broader real-world document workflows. It does not replace your engine (and is unrelated to prompt-injection filters like `pdfguardrail`), and adds almost no noticeable runtime overhead.
+**Docling** and **MinerU** each have clear strengths and limitations *(a second repository for cross-engine routing to combine both is currently in development)*. I originally put together `pdf-parse-guard` as an extensible guardrail to convert ebooks locally into cleaner, token-efficient formats for LLM reading and study skills without constantly hitting silent parser failures. I am open-sourcing it so others can benefit and help improve it for the community across broader real-world document workflows. It does not replace your engine (and is unrelated to prompt-injection filters like `pdfguardrail`), and adds almost no noticeable runtime overhead.
 
 Highlights:
-- **Two strictly separated quality-first preset libraries** for common document types (one for Docling, one for MinerU). *(A separate companion repository is planned later for cross-engine auto-routing to combine both engines' strengths, reusing most of this core.)*
+- **Two strictly separated quality-first preset libraries** for common document types (one for Docling, one for MinerU);
 - **Automatic risk-based page sampling** to inspect the 4–6 most suspicious pages before committing to a full book;
-- **Easy closed-loop iteration** with an editable local TOML profile — nearly one-prompt when paired with any agent harness (Claude Code, Antigravity, Pi, etc.).
+- **One-prompt continuous iteration** on your local library with any agent harness (Claude Code, Antigravity, Pi, etc.) via an editable local TOML profile (also manually tunable).
 
-> **[Image Placeholder #2 · Minimal Overview Diagram (SVG, low text)]**
-> - **Goal**: One-glance mental model with zero clutter.
-> - **Content**: Main flow in 5 plain-language boxes (**Detect Type & Pick Preset -> Run Your Engine -> Automated QA -> Fallback Crop for Broken Blocks -> Markdown + Images/Zip Output**), with an optional mini-inset next to Fallback Crop showing a broken block replaced by a crisp crop. Two dashed loops below: **Pre-Run Spot-Check Gate** and **Library Iteration Loop**.
-> - **Status**: Awaiting user confirmation before drawing SVG.
+![pdf-parse-guard overview diagram](docs/assets/overview.svg)
 
 ---
 
@@ -32,16 +26,14 @@ All case visuals will be tiny, equal-height local crops (1–2 lines, anonymized
 ### Docling Cases
 
 #### Case 1: Legacy glyph leak + displaced inline math — **2.1x faster** after fixing
-On a classic engineering textbook sample, default Docling leaked `HS11005`, pulled inline `λ` to the end of the paragraph, and split a heading into `E XAMP L E 1` — taking **121.61s** while reporting `EXCELLENT`. After preflight probing triggered full-page OCR, leaks dropped to **0**, inline math returned to place, and runtime fell to **57.96s**.
+On a classic engineering textbook A/B subset (same book as the `HS11005` leak above), default Docling pulled inline `λ` to the end of the paragraph, split headings into `E XAMP L E 1`, and leaked legacy font tokens (e.g., `H17039`) — taking **121.61s** while reporting `EXCELLENT`. After preflight probing triggered full-page OCR, leaks dropped to **0**, inline math returned to place, and runtime fell to **57.96s**.
 
-> **[Image Placeholder #3 · Docling Case 1 (tight 3-panel side-by-side crop)]**
-> - **Status**: Awaiting user confirmation of exact window.
+![Docling Case 1: displaced inline math and 2.1x speedup](docs/assets/case_docling_inline_en.png)
 
 #### Case 2: Proprietary math fonts missing `/ToUnicode` (`≠` silently becomes `3`)
 Even with Docling's native `replace_broken_text_layer=True`, fonts without `/ToUnicode` CMaps that still emit valid-looking ASCII digits (`≠ -> 3`, `() -> 12`, `> -> 7`) can slip through with **`parse_score = 1.0 / EXCELLENT`**. Preflight font probing flags them in 1–2 seconds before parsing starts.
 
-> **[Image Placeholder #4 · Docling Case 2 (tight 3-panel crop)]**
-> - **Status**: Confirm whether to keep separate from Placeholder #1 or merge.
+![Docling Case 2: parentheses turn into 12 and > turns into 7](docs/assets/case_docling_mathfont_en.png)
 
 ### MinerU Cases
 
@@ -52,28 +44,24 @@ In local MinerU 4.4.6 testing, the two most impactful silent issues were:
 
 After parsing, `pdf-parse-guard` expands HTML `<table>` elements into a 2D grid to catch structural errors (and also guards against extreme span overflows such as the `rowspan=465` failure reported publicly in MinerU `#5882`).
 
-> **[Image Placeholder #5 · MinerU Case (tight comparison crop)]**
-> - **Status**: Awaiting user selection of the exact local sample snippet (nested fraction or dictionary collapse).
+![MinerU Case: nested fraction in engineering table drops denominator](docs/assets/case_mineru_fraction_en.png)
 
-### Universal Fallback (Docling & MinerU)
+### Image Fallback Cases (Docling & MinerU)
 
 #### Case 4: Crop only truly broken blocks — leave healthy large formulas intact
 Some layouts (such as block matrices with auxiliary guide lines added for clarity) are practically impossible for any OCR/VLM model to emit as accurate LaTeX. Instead of re-running the whole book or screenshotting every formula, `fallback_crop` (default `auto`) replaces **only confirmed broken blocks** with high-res original crops plus an inline reason comment.
 
-> **[Image Placeholder #6 · Element-level Fallback Crop (auxiliary-line block matrix)]**
-> - **Status**: Awaiting user confirmation of exact crop bounds.
+![Minimal fallback crop on an auxiliary-line block matrix](docs/assets/case_fallback_matrix_en.png)
 
 ---
 
 ## Three Operating Modes
 
-1. **Formal Processing (automated, open loop)**: Automatically detects document type and text-layer health, selects either the built-in presets or your own tuned profile from Mode 3, runs Docling or MinerU, checks QA invariants, applies element-level fallback crops to confirmed broken blocks, and outputs Markdown alongside images or archive packages — with negligible extra overhead.
+1. **Formal Processing (automated, open loop)**: Automatically detects document type and text-layer health, selects either the built-in presets or your profile iteratively tuned on your local library in Mode 3, runs Docling or MinerU, checks QA invariants, applies minimal fallback crops to confirmed broken blocks, and outputs in each engine's native structure (Markdown alongside images or archive packages) — with negligible extra overhead.
 2. **Pre-Run Spot-Check Gate (automated sampling + browser preview)**: Before parsing a long book, simply ask your agent to spot-check it (or run `sample`). The tool automatically selects the 4–6 riskiest pages by genre priority and font hazards, slices a mini-PDF, and opens a side-by-side HTML visual report directly in the default browser alongside a concise text summary.
 3. **Personalized Iteration (closed loop via any Agent Harness)**: Pair with **Claude Code, Antigravity, Pi**, or similar harnesses to iterate almost in one prompt — generate an editable local TOML profile, test on your own library, compare outputs, and refine thresholds and rules.
 
-> **[Image Placeholder #7 · Workflow Detail Diagram (SVG)]**
-> - **Content**: 3 highlighted details hidden from Placeholder #2: (1) 1–2s font/text-layer probe, (2) strictly separated Docling vs MinerU preset stores, and (3) dedicated `fallback_crop` callout block showing selective replacement.
-> - **Status**: Awaiting user confirmation before drawing SVG.
+![Workflow details diagram](docs/assets/workflow_detail.svg)
 
 ---
 
@@ -81,18 +69,16 @@ Some layouts (such as block matrices with auxiliary guide lines added for clarit
 
 - **Ready out of the box, easy to customize**: Defaults favor **quality and stability** over raw speed. Generate an editable TOML profile in one command — no source edits and no persistent web UI required.
 - **Natively friendly to AI Agents & automation**: Structured `--json` outputs across commands and self-contained MathML HTML reports plug cleanly into Antigravity, Claude Code, Pi, Cursor, or RAG ingestion pipelines.
-- **Automated rule generalization**: [PATCH_LEDGER.md](PATCH_LEDGER.md) tracks every rule by root-cause layer (font mapping, encoding, math/prose boundary, table grid, decoding loops) so one-off bugs continuously evolve into reusable invariant checks.
+- **Automated rule generalization**: [PATCH_LEDGER.md](PATCH_LEDGER.md) tracks every rule by root-cause layer (font mapping, encoding, math/prose boundary, table grid, decoding loops). Whenever **3 or more** un-generalized patches accumulate (or a publisher/font-specific rule appears), patching pauses to generalize into reusable invariant checks with regression tests.
 - **Zero heavy model dependencies**: Probing, sampling, QA, and comparison require only `pypdf`, `pypdfium2`, `latex2mathml`, and `markdown-it-py`.
 
-> **[Image Placeholder #8 · Extensible Architecture Visual (3D multi-dimensional table + pluggable bricks SVG)]**
-> - **Proposed Design**: A playful 3-layer block visual showing (bottom) `language x layer x genre` preset matrices per engine, (middle) modular QA rule bricks, and (top) one custom brick sliding in while a noisy/unused brick slides out, linked to `PATCH_LEDGER`.
-> - **Status**: Awaiting user confirmation before drawing SVG.
+![Extensible design: material-type 3D cube and modular rule container bar](docs/assets/cube_containers.svg)
 
 ---
 
 ## Built-in Presets (Docling and MinerU Strictly Separated)
 
-`pdf-parse-guard` v0.1 **does not auto-route across engines**. Always pass `--engine docling` or `--engine mineru` to `probe` because their parameter spaces are completely different. (A companion repository for cross-engine routing is planned separately.)
+`pdf-parse-guard` v0.1 **does not auto-route across engines**. Always pass `--engine docling` or `--engine mineru` to `probe` because their parameter spaces are completely different.
 
 ### Docling Presets (`languages x layers x genres`)
 
@@ -144,28 +130,41 @@ In Claude Code, Antigravity, Pi, or Cursor, prompt directly:
 - **Spot-check a book**: `Run pdf-parse-guard probe and sample on path/to/book.pdf using --engine mineru (or docling), list the riskiest pages, and open the HTML comparison report.`
 - **Iterate on your library**: `Generate a local profile with pdf-parse-guard init, compare results on these sample books prioritizing formula and table fidelity, and suggest profile adjustments.`
 
-### Option B: CLI directly (no Docling or MinerU install required)
+### Option B: Try the 3 Core Features First (no Docling or MinerU install required)
 
 ```bash
 pip install -e ".[dev]"
 
-# 1. List all 31 built-in QA rules
+# 1. Spot hidden font risks (e.g. missing /ToUnicode) in 1–2s and get engine presets
+pdf-parse-guard probe path/to/book.pdf --engine docling
+
+# 2. Automatically pick the 6 riskiest pages and slice a mini-PDF for spot-checking
+pdf-parse-guard sample path/to/book.pdf --max-pages 6 --export-pdf sample.pdf
+
+# 3. Check parsed output and open the side-by-side HTML report in your browser
+pdf-parse-guard check path/to/parsed.md --engine mineru --lang en --html report.html --open
+```
+
+#### Full CLI Reference
+
+```bash
+# List all 31 built-in QA rules
 pdf-parse-guard rules
 
-# 2. Generate your own editable TOML profile
+# Generate your own editable TOML profile
 pdf-parse-guard init -o my_profile.toml
 
-# 3. Probe font health and get engine-specific presets (choose ONE engine)
+# Probe font health and get engine-specific presets (choose ONE engine)
 pdf-parse-guard probe path/to/book.pdf --engine docling --config my_profile.toml
 pdf-parse-guard probe path/to/book.pdf --engine mineru --config my_profile.toml
 
-# 4. Automatically pick the 6 riskiest pages for spot-checking (optional mini-PDF)
+# Automatically pick the 6 riskiest pages for spot-checking (optional mini-PDF)
 pdf-parse-guard sample path/to/book.pdf --max-pages 6 --export-pdf sample.pdf
 
-# 5. Check parsed Markdown and open the self-contained HTML report in your browser
+# Check parsed Markdown and open the self-contained HTML report in your browser
 pdf-parse-guard check path/to/parsed.md --engine mineru --lang en --html report.html --open
 
-# 6. Compare two runs side by side
+# Compare two runs side by side
 pdf-parse-guard compare run_a_summary.json run_b_summary.json -o compare.md
 
 # Optional: run engineering regression tests
@@ -177,7 +176,7 @@ pytest -v
 | Project | Issue | How `pdf-parse-guard` helps |
 | --- | --- | --- |
 | Docling | [#2963](https://github.com/docling-project/docling/issues/2963) | Detects missing `/ToUnicode`, `/Type3`, and PUA before parsing |
-| Docling | [#2737](https://github.com/docling-project/docling/issues/2737) | Post-parse Unicode/PUA QA + element-level fallback crops |
+| Docling | [#2737](https://github.com/docling-project/docling/issues/2737) | Post-parse Unicode/PUA QA + minimal fallback crops |
 | Docling | [#4082](https://github.com/docling-project/docling/issues/4082) | Emits constructor-safe `RapidOcrOptions(...)` Python snippets |
 | MinerU | [#5882](https://github.com/opendatalab/MinerU/issues/5882) | Expands HTML `<table>` grids to catch `rowspan`/`colspan` overflow (`>50`) |
 | MinerU | [#4742](https://github.com/opendatalab/MinerU/issues/4742) | Flags broken font layers before wasting a full run |
