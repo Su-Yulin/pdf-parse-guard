@@ -106,6 +106,24 @@ Some layouts (such as block matrices with auxiliary guide lines added for clarit
 
 ![Minimal fallback crop on an auxiliary-line block matrix](docs/assets/case_fallback_matrix_en.png)
 
+<details>
+<summary><b>How it works: detection rules, origin, and one-prompt iteration</b></summary>
+
+1. **Three modes (`auto` default avoids size-based false crops)**:
+   - **`auto` (default)**: Checks each element strictly on its own defect signals — **formula** (undecoded marker, PUA/replacement chars, `\intertext`, runaway loops, spaced-out single letters, MathML compile failure), **table** (`rowspan`/`colspan > 50`, column mismatch, single-column prose collapse, garbled chars), and **code** (unescaped `&lt;`/`&gt;`/`&amp;` or replacement chars). Healthy large equations stay untouched.
+   - **`strict`**: Adds geometric size thresholds for large display equations; **`off`**: disables cropping.
+2. **Exact content-fingerprint matching**: Locates the target block via normalized text and tag-stripped signatures; if no exact match is found, it skips replacement rather than blindly overwriting the first table or formula on the page. *(In v0.1, formula matching targets display `$$...$$` blocks.)*
+3. **Traceable write-back format**: Replaces the broken block with a high-res image crop plus an inline reason comment so both humans and downstream LLMs know to trust the image over draft text:
+
+```markdown
+![formula_p12_1](images/crop_formula_p12_1.png)<!-- fallback: MathML compilation failed -->
+```
+
+4. **Where these rules came from**: The baseline checks come from real textbook, engineering handbook, and dictionary parsing failures, then generalized under [PATCH_LEDGER.md](PATCH_LEDGER.md) into reusable invariants with zero book/publisher hardcoding — e.g., auxiliary-line block matrices, decoding loops, HTML table span overflows, collapsed dictionary columns, and private-use glyph leaks (validated across a 52-sample internal census: 27 true hits, 0 false positives on healthy large formulas). Code-block checks intentionally stay conservative (escaped entities and replacement chars only) to avoid flagging normal comments.
+5. **One-prompt iteration for your own library**: Defaults are only a starting point. Tune thresholds and toggles (`max_span`, `strict_*`, etc.) directly in your local TOML profile; when you hit a new failure pattern, hand an anonymized snippet to Claude Code, Antigravity, Pi, or another Agent Harness (guided by [CONTRIBUTING.md](CONTRIBUTING.md) and [PATCH_LEDGER.md](PATCH_LEDGER.md)) to generalize the root-cause rule and add paired positive/negative tests in one pass.
+
+</details>
+
 ---
 
 ## Three Operating Modes
@@ -182,6 +200,7 @@ Shared defaults: `format=zip`, `remote=false`, `export_md=true`, `export_middle_
 In Claude Code, Antigravity, Pi, or Cursor, prompt directly:
 - **Spot-check a book**: `Run pdf-parse-guard probe and sample on path/to/book.pdf using --engine mineru (or docling), list the riskiest pages, and open the HTML comparison report.`
 - **Iterate on your library**: `Generate a local profile with pdf-parse-guard init, compare results on these sample books prioritizing formula and table fidelity, and suggest profile adjustments.`
+- **Generalize a new silent error into a rule**: `Read CONTRIBUTING.md and PATCH_LEDGER.md, analyze the root-cause layer of this new parsing error, generalize it into a reusable rule without hardcoding book or publisher names, and add paired positive/negative tests.`
 
 ### Option B: Try the 3 Core Features First (no Docling or MinerU install required)
 
@@ -226,15 +245,15 @@ pytest -v
 
 ## Relevant Upstream Issues
 
-| Project | Issue | How `pdf-parse-guard` helps |
-| --- | --- | --- |
-| Docling | [#2963](https://github.com/docling-project/docling/issues/2963) | Detects missing `/ToUnicode`, `/Type3`, and PUA (Private Use Area: non-standard font code points that often decode as garbled boxes) before parsing |
-| Docling | [#2737](https://github.com/docling-project/docling/issues/2737) | Post-parse Unicode/PUA QA + minimal fallback crops |
-| Docling | [#4082](https://github.com/docling-project/docling/issues/4082) | Emits constructor-safe `RapidOcrOptions(...)` Python snippets |
-| MinerU | [#5882](https://github.com/opendatalab/MinerU/issues/5882) | Expands HTML `<table>` grids to catch `rowspan`/`colspan` overflow (`>50`) |
-| MinerU | [#4742](https://github.com/opendatalab/MinerU/issues/4742) | Flags broken font layers before wasting a full run |
-| MinerU | [#1233](https://github.com/opendatalab/MinerU/issues/1233) | `umlaut_gap` QA check + targeted sampling |
-| MinerU | [#4464](https://github.com/opendatalab/MinerU/issues/4464) | Tier hints + inline math & code fence integrity checks |
+| Project | Issue | Status (2026-12) | How `pdf-parse-guard` helps |
+| --- | --- | --- | --- |
+| Docling | [#2963](https://github.com/docling-project/docling/issues/2963) | Open | Detects missing `/ToUnicode`, `/Type3`, and PUA (Private Use Area: non-standard font code points that often decode as garbled boxes) before parsing |
+| Docling | [#2737](https://github.com/docling-project/docling/issues/2737) | Closed | Post-parse Unicode/PUA QA + minimal fallback crops |
+| Docling | [#4082](https://github.com/docling-project/docling/issues/4082) | Closed | Emits constructor-safe `RapidOcrOptions(...)` Python snippets |
+| MinerU | [#5882](https://github.com/opendatalab/MinerU/issues/5882) | Closed | Expands HTML `<table>` grids to catch `rowspan`/`colspan` overflow (`>50`) |
+| MinerU | [#4742](https://github.com/opendatalab/MinerU/issues/4742) | Closed | Flags broken font layers before wasting a full run |
+| MinerU | [#1233](https://github.com/opendatalab/MinerU/issues/1233) | Closed | `umlaut_gap` QA check + targeted sampling |
+| MinerU | [#4464](https://github.com/opendatalab/MinerU/issues/4464) | Closed | Tier hints + inline math & code fence integrity checks |
 
 ## Benchmarks & Evidence
 

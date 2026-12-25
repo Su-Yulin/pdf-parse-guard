@@ -106,6 +106,24 @@
 
 ![最小范围原图保底：带辅助线的分块矩阵替换对比](docs/assets/case_fallback_matrix_zh.png)
 
+<details>
+<summary><b>展开看机制速览：怎么判定、规则从哪来、如何一键迭代</b></summary>
+
+1. **三档模式（默认 `auto` 不按尺寸误切）**：
+   - **`auto`（默认）**：只看单个元素本身是否确凿损坏——**公式**（未解码标记、乱码/私用区字符、`\intertext`、失控重复循环、拆散单字母、MathML 编译失败）、**表格**（跨行/列溢出 `>50`、错列、单列长正文塌缩、乱码）、**代码块**（残留 `&lt;`/`&gt;`/`&amp;` 或替换符）；不会因尺寸大误切健康公式。
+   - **`strict`**：在 `auto` 基础上额外叠加几何大框阈值；**`off`**：关闭。
+2. **内容指纹精准定位**：用归一化文本与去标签签名匹配目标块，找不到就放弃替换——宁可不换，也绝不盲目替换页内第一个表格或公式。*（v0.1 公式定位仅覆盖块级 `$$...$$`。）*
+3. **写回格式保留可追溯原因**：替换成高清原图切片并附原因注释（方便人工复核与下游 LLM 识别“此处原图优先”）：
+
+```markdown
+![formula_p12_1](images/crop_formula_p12_1.png)<!-- fallback: MathML compilation failed -->
+```
+
+4. **规则从哪来**：当前基线全部沉淀自真实教材、工程手册与词典的解析翻车实践（而非凭空臆造），并按 [PATCH_LEDGER.md](PATCH_LEDGER.md) 去除书名/出版社硬编码、收敛为通用不变量——例如公式与表格规则源自辅助线分块矩阵、失控循环、HTML 表格跨行溢出、双栏词典塌缩与私用区字形泄漏等案例，经 52 份样本普查验证（27 处命中全为真损坏、健康大框 0 误伤）；代码块规则采用保守策略，仅拦截确凿的实体转义残留与替换符，避免误伤正常注释。
+5. **根据你的实际情况一键迭代**：无需受限于默认基线——阈值和开关（如 `max_span`、`strict_*` 几何阈值）可直接改本地 TOML 配置；遇到新的损坏类型时，只需把脱敏样本交给 Claude Code / Antigravity / Pi 等 Agent Harness（配合 [CONTRIBUTING.zh-CN.md](CONTRIBUTING.zh-CN.md) 与 [PATCH_LEDGER.md](PATCH_LEDGER.md)），即可一键完成根因层抽象、更新规则并补齐正反例测试。
+
+</details>
+
 ---
 
 ## 三种运行模式
@@ -201,6 +219,7 @@
 
 - **抽检某本书**：`用 pdf-parse-guard 对 path/to/book.pdf 做一次体检和抽样（引擎选 docling / mineru），告诉我哪些页最容易翻车，并打开 HTML 对照报告。`
 - **迭代出适合自己书库的预设**：`帮我先执行 pdf-parse-guard init 生成本地配置，然后拿这几本教材做对比测试，优先保证公式和表格准确率，给出调整建议。`
+- **遇到新静默错误并沉淀规则**：`阅读 CONTRIBUTING.zh-CN.md 和 PATCH_LEDGER.md，针对我遇到的这个新解析错误先做根因层分析，判断能否泛化为通用规则（不要写死书名/出版社），并补充正反例测试。`
 
 ### 方式 B：先用 3 条命令试试最核心的功能（无需提前装 Docling 或 MinerU）
 
@@ -247,15 +266,15 @@ pytest -v
 
 ## 对应已公开的真实 Issue
 
-| 项目 | 相关 Issue | `pdf-parse-guard` 提供的补充保护 |
-| --- | --- | --- |
-| Docling | [#2963](https://github.com/docling-project/docling/issues/2963)（坏文本层自动回退 OCR） | 提前探测缺 `/ToUnicode` / `/Type3` / PUA（Unicode 私用区：字体用来塞特殊符号的非标准码位，解析时常变成乱码或方框），补上原生开关漏检的盲区 |
-| Docling | [#2737](https://github.com/docling-project/docling/issues/2737)（表格内仍泄漏 `GLYPH`） | 解析后 Unicode/PUA 复检 + 最小范围原图保底 |
-| Docling | [#4082](https://github.com/docling-project/docling/issues/4082)（构造后赋值失效） | 输出的 Python 代码示例统一采用安全的构造级传参 |
-| MinerU | [#5882](https://github.com/opendatalab/MinerU/issues/5882)（4.4.6 退化出 `rowspan=465` 表格） | 展开 HTML `<table>` 二维网格检查，拦截跨行跨列溢出（`>50`）与错列 |
-| MinerU | [#4742](https://github.com/opendatalab/MinerU/issues/4742)（无 `ToUnicode` 字体乱码） | 整书开跑前标红坏字体层，避免白跑一轮 |
-| MinerU | [#1233](https://github.com/opendatalab/MinerU/issues/1233)（德语变音符 OCR 短板） | 提供德语变音符断格检查（`umlaut_gap`）与针对性抽样提示 |
-| MinerU | [#4464](https://github.com/opendatalab/MinerU/issues/4464)（代码块/公式误判为正文） | 档位建议 + 行内公式残留与代码围栏完整性检查 |
+| 项目 | 相关 Issue | 状态（2026-12） | `pdf-parse-guard` 提供的补充保护 |
+| --- | --- | --- | --- |
+| Docling | [#2963](https://github.com/docling-project/docling/issues/2963)（坏文本层自动回退 OCR） | Open | 提前探测缺 `/ToUnicode` / `/Type3` / PUA（Unicode 私用区：字体用来塞特殊符号的非标准码位，解析时常变成乱码或方框），补上原生开关漏检的盲区 |
+| Docling | [#2737](https://github.com/docling-project/docling/issues/2737)（表格内仍泄漏 `GLYPH`） | Closed | 解析后 Unicode/PUA 复检 + 最小范围原图保底 |
+| Docling | [#4082](https://github.com/docling-project/docling/issues/4082)（构造后赋值失效） | Closed | 输出的 Python 代码示例统一采用安全的构造级传参 |
+| MinerU | [#5882](https://github.com/opendatalab/MinerU/issues/5882)（4.4.6 退化出 `rowspan=465` 表格） | Closed | 展开 HTML `<table>` 二维网格检查，拦截跨行跨列溢出（`>50`）与错列 |
+| MinerU | [#4742](https://github.com/opendatalab/MinerU/issues/4742)（无 `ToUnicode` 字体乱码） | Closed | 整书开跑前标红坏字体层，避免白跑一轮 |
+| MinerU | [#1233](https://github.com/opendatalab/MinerU/issues/1233)（德语变音符 OCR 短板） | Closed | 提供德语变音符断格检查（`umlaut_gap`）与针对性抽样提示 |
+| MinerU | [#4464](https://github.com/opendatalab/MinerU/issues/4464)（代码块/公式误判为正文） | Closed | 档位建议 + 行内公式残留与代码围栏完整性检查 |
 
 ## 实测数据与验证说明
 
