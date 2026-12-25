@@ -23,7 +23,7 @@
   <tr>
     <td width="33%" valign="top">
       <a href="#真实案例它到底能拦住哪些坑"><b>01 · 真实案例</b></a><br>
-      <sub>Docling / MinerU 4 组局部对比图：乱码、丢分母、2.1× 提速与原图保底</sub>
+      <sub>Docling / MinerU 6 组局部对比图：乱码、丢分母、词典塌缩与原图保底</sub>
     </td>
     <td width="33%" valign="top">
       <a href="#三种运行模式"><b>02 · 三种运行模式</b></a><br>
@@ -68,7 +68,7 @@
 
 ## 真实案例：它到底能拦住哪些坑
 
-下面所有局部对比图均来自真实电子书测试（只截 1–2 行关键区域，脱敏不展示书名）。前两组来自 **Docling**（占实测痛点的大头），第 3 组来自 **MinerU**，最后一组是通用的**最小范围原图保底**（minimal fallback crop，Docling 与 MinerU 均可使用）。
+下面所有局部对比图均来自真实电子书测试（只截 1–2 行关键区域，脱敏不展示书名）。前两组来自 **Docling**，中间 3 组来自 **MinerU**（分别对应工程手册、词典、横版课件三类预设），最后一组是通用的**最小范围原图保底**（minimal fallback crop，Docling 与 MinerU 均可使用）。
 
 ### Docling 案例
 
@@ -84,18 +84,24 @@
 
 ### MinerU 案例
 
-#### 案例 3：表格内多层繁分数丢分母与词典单列表格塌缩
-在 MinerU 4.4.6 的本地实测中，最典型的两类静默问题是：
-- **工程手册表格里的多层繁分数悄悄丢掉分母**（`standard` 档位漏分母，`advanced` 档位完整恢复）；
-- **词典双栏词条被塌缩成单列 HTML 表格**（`standard` 档位发生，调整档位后消失）。
-
-`pdf-parse-guard` 在解析后会把 HTML `<table>` 完整展开成二维网格查错（同时也兼容拦截公开社区 issue `#5882` 中报告过的 `rowspan=465` 类极端跨行溢出），并在 `probe --engine mineru` 中针对工程手册和词典给出更稳的默认档位。
+#### 案例 3：工程手册表内多层繁分数丢分母
+在 MinerU 4.4.6 的本地实测中，**工程手册表格里的多层繁分数在 `standard` 档位下悄悄丢掉分母**（切到 `advanced` 档位后完整恢复）。`pdf-parse-guard` 在解析后会把 HTML `<table>` 完整展开成二维网格查错（同时也兼容拦截公开社区 issue `#5882` 中报告过的 `rowspan=465` 类极端跨行溢出），并在 `probe --engine mineru` 中针对工程手册给出更稳的默认档位。
 
 ![MinerU 案例：工程手册表内多层繁分数丢分母对比](docs/assets/case_mineru_fraction_zh.png)
 
+#### 案例 4：词典双栏塌缩成单列表格并丢变位，切 `flash` 快 **47 倍**
+在 3 页原生德语词典抽样上，MinerU `standard` 档耗时 **132.1s**，把双栏词条塌缩成单列 Markdown 表格（触发 `single_col_table` + `entry_loss`），将语法标签与词头粘连（`be-glei·chenmit OBJ`），并悄悄丢掉了整段动词变位 `<begleichst, beglich, hat beglichen>`。按 `dictionary` 预设切到 `flash` 档后，词条完整流畅、**0 `WARN`**，耗时仅 **2.8s**。
+
+![MinerU 案例：词典双栏塌缩成单列表格与 flash 47 倍提速对比](docs/assets/case_mineru_dict_zh.png)
+
+#### 案例 5：横版课件公式里英文关键词被拆散字母，切 `standard` 快 **1.8 倍**
+在 3 页横版学术课件抽样上，MinerU `basic` 档耗时 **29.8s**，把优化问题标签吐成 `\mathsf { m i n i m i z e }` 与 `\mathsf { s u b j e c t ~ t o }`（触发 `formula_swallows_prose`），破坏检索并多耗 token。按 `slides` 预设切到 `standard` 档后，恢复为规范的 `\text {minimize}` 与 `\text {subject to}`，**0 `WARN`**，耗时降到 **16.5s**。
+
+![MinerU 案例：横版课件公式英文关键词拆散与 standard 1.8 倍提速对比](docs/assets/case_mineru_slides_zh.png)
+
 ### 图片保底案例（Docling / MinerU 均适用）
 
-#### 案例 4：无论哪个模型都难解对的复杂图式，只换坏块不伤好公式
+#### 案例 6：无论哪个模型都难解对的复杂图式，只换坏块不伤好公式
 面对为了便于理解而带辅助线的分块矩阵、多层 `\underbrace` 等“几乎不可能靠纯 LaTeX 准确还原”的块，与其整本书重跑或把所有公式粗暴截图，最小范围原图保底（`fallback_crop`，默认 `auto`）只把**确定损坏**的块精准换成高清原图截图，并留下原因注释；健康的大框公式继续保留为可编辑的 LaTeX。v0.1 中它作为与引擎无关的 Python 后处理模块 `pdf_parse_guard.fallback_crop` 提供，保持 Docling 与 MinerU 两套 CLI 入口完全对称。
 
 ![最小范围原图保底：带辅助线的分块矩阵替换对比](docs/assets/case_fallback_matrix_zh.png)

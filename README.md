@@ -22,8 +22,8 @@ Highlights:
 <table>
   <tr>
     <td width="33%" valign="top">
-      <a href="#real-cases-docling-majority-mineru--universal-fallback"><b>01 · Real Cases</b></a><br>
-      <sub>4 anonymized Docling / MinerU crops: glyph leaks, dropped fractions, 2.1× speedup & crop fallback</sub>
+      <a href="#real-cases-docling-mineru--image-fallback"><b>01 · Real Cases</b></a><br>
+      <sub>6 anonymized Docling / MinerU crops: glyph leaks, dropped fractions, dict collapse & fallback</sub>
     </td>
     <td width="33%" valign="top">
       <a href="#three-operating-modes"><b>02 · Three Operating Modes</b></a><br>
@@ -66,7 +66,7 @@ Highlights:
 
 ---
 
-## Real Cases (Docling Majority, MinerU & Universal Fallback)
+## Real Cases (Docling, MinerU & Image Fallback)
 
 All case visuals are tiny, equal-height local crops (1–2 lines, anonymized without commercial book titles).
 
@@ -84,18 +84,24 @@ Even with Docling's native `replace_broken_text_layer=True`, fonts without `/ToU
 
 ### MinerU Cases
 
-#### Case 3: Dropped denominators in nested table fractions & single-column dictionary collapse
-In local MinerU 4.4.6 testing, the two most impactful silent issues were:
-- **Multi-level fractions inside engineering handbook tables dropping denominators** under `standard` (fixed under `advanced`);
-- **Multi-column dictionary entries collapsing into a single-column HTML table** under `standard` (avoided with adjusted tier settings).
-
-After parsing, `pdf-parse-guard` expands HTML `<table>` elements into a 2D grid to catch structural errors (and also guards against extreme span overflows such as the `rowspan=465` failure reported publicly in MinerU `#5882`).
+#### Case 3: Dropped denominators in nested table fractions
+In local MinerU 4.4.6 testing, **multi-level fractions inside engineering handbook tables dropped denominators** under `standard` (fixed under `advanced`). After parsing, `pdf-parse-guard` expands HTML `<table>` elements into a 2D grid to catch structural errors (and guards against extreme span overflows such as the `rowspan=465` failure reported publicly in MinerU `#5882`).
 
 ![MinerU Case: nested fraction in engineering table drops denominator](docs/assets/case_mineru_fraction_en.png)
 
+#### Case 4: Dictionary collapses into a single-column table — **47x faster** with `flash`
+On a 3-page native German dictionary sample, MinerU `standard` took **132.1s**, collapsed the dual-column entries into a single-column Markdown table (`single_col_table` + `entry_loss`), glued grammar tags onto headwords (`be-glei·chenmit OBJ`), and silently dropped inflection brackets (`<begleichst, beglich, hat beglichen>`). Selecting `flash` via the `dictionary` preset preserved flowing entries cleanly with **0 `WARN`** in **2.8s**.
+
+![MinerU Case: dictionary collapses into a single-column table and flash is 47x faster](docs/assets/case_mineru_dict_en.png)
+
+#### Case 5: Slide equations split prose keywords letter-by-letter — **1.8x faster** with `standard`
+On a 3-page landscape lecture-slide sample, MinerU `basic` took **29.8s** and emitted `\mathsf { m i n i m i z e }` / `\mathsf { s u b j e c t ~ t o }` (triggering `formula_swallows_prose`), breaking search and inflating token count. Selecting `standard` via the `slides` preset produced clean `\text {minimize}` / `\text {subject to}` labels with **0 `WARN`** in **16.5s**.
+
+![MinerU Case: slide equations split prose keywords and standard is 1.8x faster](docs/assets/case_mineru_slides_en.png)
+
 ### Image Fallback Cases (Docling & MinerU)
 
-#### Case 4: Crop only truly broken blocks — leave healthy large formulas intact
+#### Case 6: Crop only truly broken blocks — leave healthy large formulas intact
 Some layouts (such as block matrices with auxiliary guide lines added for clarity) are practically impossible for any OCR/VLM model to emit as accurate LaTeX. Instead of re-running the whole book or screenshotting every formula, `fallback_crop` (default `auto`) replaces **only confirmed broken blocks** with high-res original crops plus an inline reason comment. In v0.1, it is exposed as an engine-agnostic Python post-processing module (`pdf_parse_guard.fallback_crop`), keeping the CLI symmetrical across Docling and MinerU.
 
 ![Minimal fallback crop on an auxiliary-line block matrix](docs/assets/case_fallback_matrix_en.png)
