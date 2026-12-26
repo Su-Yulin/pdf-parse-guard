@@ -140,57 +140,43 @@ Some layouts (such as block matrices with auxiliary guide lines added for clarit
 <details>
 <summary><b>Expand architecture & adaptive iteration flowcharts (for curious readers & AI Agents)</b></summary>
 
-#### 1) Overall Architecture (Docling & MinerU Kept Strictly Separate)
+#### Diagram 1 | How One Book Stabilizes
 
 ```mermaid
 flowchart TD
-    A["1. Extensible Taxonomy & Config (TOML + extends)"] --> B["2. Stateful Sampler (sample --state: exclude Seen + window shift)"]
-    B --> C["3. External Parser (Docling / MinerU strictly separate)"]
-    C --> D["4. Scoped Rule Registry (check: root-cause layer + inherited genres)"]
-    D --> E["5. Iteration Ledger & Evolution Engine (iterate / evolve, local JSON)"]
-    E -- "Preset search & hit-rate feedback" --> A
-    E -- "Same-layer conflict: split/merge patch" --> A
-    E -- "Soft threshold / --now: consolidation audit" --> D
+    A["Pick a fresh batch of unseen pages"] --> B["Parse and run automated QA"]
+    B --> C{"Real defects on new pages?"}
+    C -- "Yes" --> D["Adjust preset in small steps"]
+    D --> E["Re-check past failing pages"]
+    E --> F{"Max rounds or stalled?"}
+    F -- "Yes" --> G["Stop cleanly, list remaining issues"]
+    F -- "No" --> A
+    C -- "No" --> H{"Clean streak and min coverage met?"}
+    H -- "Yes" --> I["Book passes, save anchors"]
+    H -- "No" --> A
 ```
 
-#### 2) Single-Book Convergence, Guided Search & Circuit Breaker (`iterate`)
+#### Diagram 2 | How Your Library Evolves Across Books
 
 ```mermaid
 flowchart TD
-    S0["iterate init (create book state ledger)"] --> S1["sample --state (exclude Seen + shifted window + random slots)"]
-    S1 --> S2["External parser + check"]
-    S2 --> S3["iterate record --mode explore"]
-    S3 --> Q1{"Effective WARN > 0 ?"}
-    Q1 -- "Yes" --> S4["iterate search (hard OCR pruning + tier ladder / single-var toggle)"]
-    S4 --> S5["iterate record --mode regression (re-check failing pages)"]
-    S5 --> Q2{"Circuit breaker? (max rounds / exhausted / stagnation)"}
-    Q2 -- "Yes" --> END1["TRIPPED (residual issue list -> evolve)"]
-    Q2 -- "No" --> S1
-    Q1 -- "No" --> Q3{"K consecutive clean rounds & min coverage ?"}
-    Q3 -- "Yes" --> END2["CONVERGED (upsert into per-engine bank)"]
-    Q3 -- "No" --> S1
+    M["Aggregate local book records"] --> P["Which page types fail most?"]
+    M --> T["Do similar books conflict?"]
+    M --> R["Are one-off rules piling up?"]
+    P --> P1["Sample high-risk types first"]
+    T --> T1["Split subtype, write only diffs"]
+    R --> R1["Remind at threshold or audit now"]
 ```
 
-#### 3) Cross-Book Taxonomy & Rule Evolution (`evolve`)
+#### Concept -> Command -> Source Quick Map
 
-```mermaid
-flowchart TD
-    L0["Local per-engine state files (states/)"] --> P["evolve priorities (re-rank only warn_hits > 0 & min samples)"]
-    L0 --> T["evolve taxonomy (same-layer preset / rule FP-TP / risk divergence)"]
-    L0 --> G["evolve govern (configurable soft threshold or --now audit)"]
-    P --> PO["Preview or write user-owned TOML (never bundled defaults)"]
-    T --> TO["Emit minimal extends split patch or sibling merge hint"]
-    G --> GO["Group candidate rules by root-cause layer + flag conflicts"]
-```
-
-#### 4) Module Boundaries (Public Repo vs. Local Workspace)
-
-| Layer | Public Repo (`src/pdf_parse_guard/`) | Local Workspace (Never Committed) |
-| --- | --- | --- |
-| **Taxonomy & Config** | `taxonomy.py`, `config.py`, bundled `profiles/quality_first.toml` | Personal TOML overrides (incl. `extends` subtypes) |
-| **Stateful Sampler** | `probe.py` (Seen exclusion, window shift, `random_slots`) | Sample manifests `sample.json` & mini-PDFs |
-| **Scoped Rule Registry** | `rules/` (31 rules with `layer` / `genres` / `status`), `PATCH_LEDGER.md` | Optional local `candidate_rules` ledger JSON |
-| **Iteration & Evolution** | `iteration.py`, `search.py`, `evolution.py` | Per-book `state.json` & per-engine `*_bank.json` |
+| Action (plain language) | Command | Public module (`src/pdf_parse_guard/`) | Local artifact (uncommitted) |
+| --- | --- | --- | --- |
+| Pick unseen pages (exclude seen, shift window, random slots) | `sample --state` | `probe.py` | Sample manifest `sample.json`, mini-PDF |
+| Track book state, split explore/regression, converge or trip | `iterate init / record / status` | `iteration.py` | `state.json`, per-engine `*_bank.json` |
+| Take small directed preset steps (quality before speed) | `iterate search` | `search.py` | Candidate preset & TOML snippet |
+| Re-rank sampling priorities or split/merge subtypes in same layer | `evolve priorities` / `evolve taxonomy` | `evolution.py` + `taxonomy.py` + `config.py` | Personal TOML overrides (`extends`) |
+| Manage rule lifecycle, soft threshold, and on-demand audits | `rules` / `evolve govern --now` | `rules/` + `evolution.py` + `PATCH_LEDGER.md` | Optional local `candidate_rules` JSON |
 
 </details>
 

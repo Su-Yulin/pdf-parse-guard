@@ -142,57 +142,43 @@
 <details>
 <summary><b>展开看工程结构与迭代机制流程图（供感兴趣的读者与 Agent 详查）</b></summary>
 
-#### 1）整体工程结构（双引擎各自独立）
+#### 图 1｜单本书怎么“越调越稳”
 
 ```mermaid
 flowchart TD
-    A["1. 可扩展分类与配置层 (TOML + extends)"] --> B["2. 有记忆抽样器 (sample --state: 排除 Seen + 窗口偏移)"]
-    B --> C["3. 外部解析引擎 (Docling / MinerU 各自独立)"]
-    C --> D["4. 分箱规则库 (check: 根因层 + 继承作用域)"]
-    D --> E["5. 迭代账本与演化裁判 (iterate / evolve, 本地 JSON)"]
-    E -- "预设搜索与命中率反馈" --> A
-    E -- "同层冲突: 分裂/合并补丁" --> A
-    E -- "软阈值 / --now: 泛化盘点" --> D
+    A["挑一批没查过的新页"] --> B["解析并自动查错"]
+    B --> C{"新页有真损坏?"}
+    C -- "有" --> D["小步调整参数"]
+    D --> E["重查旧出错页，防改坏"]
+    E --> F{"超轮次或连续改不动?"}
+    F -- "是" --> G["及时停机，列出遗留问题"]
+    F -- "否" --> A
+    C -- "没有" --> H{"连续多轮达标且抽够页数?"}
+    H -- "是" --> I["本书过关，留样存档"]
+    H -- "否" --> A
 ```
 
-#### 2）单书收敛、定向搜索与熔断（`iterate`）
+#### 图 2｜多本书攒下来，怎么“自己进化”
 
 ```mermaid
 flowchart TD
-    S0["iterate init (建单书账本)"] --> S1["sample --state (排除已测页 + 错开窗口 + 随机名额)"]
-    S1 --> S2["外部引擎解析 + check"]
-    S2 --> S3["iterate record --mode explore"]
-    S3 --> Q1{"有效 WARN > 0 ?"}
-    Q1 -- "是" --> S4["iterate search (硬剪枝 + 档位阶梯 / 单变量开关)"]
-    S4 --> S5["iterate record --mode regression (复检旧出错页)"]
-    S5 --> Q2{"触发熔断? (超轮次 / 抽完 / 停滞)"}
-    Q2 -- "是" --> END1["TRIPPED (输出残余清单 -> 转入 evolve)"]
-    Q2 -- "否" --> S1
-    Q1 -- "否" --> Q3{"连续 K 轮达标 且 达最低覆盖 ?"}
-    Q3 -- "是" --> END2["CONVERGED (写入分引擎回归库)"]
-    Q3 -- "否" --> S1
+    M["汇总多本书的本地记录"] --> P["哪类页最爱翻车?"]
+    M --> T["同类书参数或规则打架?"]
+    M --> R["零散新规则越攒越多?"]
+    P --> P1["把高危页排到前面抽"]
+    T --> T1["拆出子类型，只写差异项"]
+    R --> R1["按阈值提醒或随时一键泛化"]
 ```
 
-#### 3）跨书分类演化与规则治理（`evolve`）
+#### 原理 → 命令 → 源码速查（供开发者与 Agent 定位）
 
-```mermaid
-flowchart TD
-    L0["本地分引擎状态账本 (states/)"] --> P["evolve priorities (仅重排 warn_hits > 0 且达最小样本的类别)"]
-    L0 --> T["evolve taxonomy (同层预设冲突 / 规则冲突 / 风险分化)"]
-    L0 --> G["evolve govern (可配置软阈值 或 --now 随时触发)"]
-    P --> PO["输出 / 写入个人 TOML (绝不改默认配置)"]
-    T --> TO["生成最小 extends 分裂补丁 或 兄弟合并建议"]
-    G --> GO["按根因层汇总 candidate 规则 + 标出跨书冲突"]
-```
-
-#### 4）模块边界（开源仓 vs 本地工作区）
-
-| 模块 | 开源仓库 (`src/pdf_parse_guard/`) | 本地工作区（不入库） |
-| --- | --- | --- |
-| **分类与配置层** | `taxonomy.py`、`config.py`、默认 `profiles/quality_first.toml` | 个人 TOML 覆盖（含 `extends` 子类型） |
-| **有记忆抽样器** | `probe.py`（排除 `Seen`、窗口偏移、`random_slots`） | 抽样清单 `sample.json` 与切片小 PDF |
-| **分箱规则库** | `rules/`（31 条内置规则：`layer` / `genres` / `status`）、`PATCH_LEDGER.md` | 可选本地 `candidate_rules` 账本 JSON |
-| **迭代与演化** | `iteration.py`、`search.py`、`evolution.py` | 单书 `state.json`、分引擎回归库 `*_bank.json` |
+| 动作（人话） | 对应命令 | 开源仓模块（`src/pdf_parse_guard/`） | 本地产物（不入库） |
+| --- | --- | --- | --- |
+| 挑没查过的新页（排重 + 偏移窗口 + 随机名额） | `sample --state` | `probe.py` | 抽样清单 `sample.json`、小 PDF |
+| 单书记账、分离探索/回归、判收敛与熔断 | `iterate init / record / status` | `iteration.py` | 单书 `state.json`、分引擎 `*_bank.json` |
+| 定向小步调参（质量优先于速度） | `iterate search` | `search.py` | 候选预设与 TOML 片段 |
+| 按命中率调抽样顺序 / 同层冲突分裂或合并子类型 | `evolve priorities` / `evolve taxonomy` | `evolution.py` + `taxonomy.py` + `config.py` | 个人 TOML 覆盖（含 `extends`） |
+| 规则生命周期管理、软阈值提醒与随时一键泛化 | `rules` / `evolve govern --now` | `rules/` + `evolution.py` + `PATCH_LEDGER.md` | 可选本地 `candidate_rules` JSON |
 
 </details>
 
