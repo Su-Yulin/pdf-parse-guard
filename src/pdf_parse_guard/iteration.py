@@ -284,6 +284,15 @@ def evaluate_book_state(state: dict[str, Any]) -> dict[str, Any]:
         else:
             break
 
+    state["progress"] = {
+        "seen_pages": seen_count,
+        "required_coverage": req_cov,
+        "clean_streak": streak,
+        "required_clean_streak": consec_needed,
+        "explore_rounds": len(explore_rounds),
+        "max_rounds": max_rounds,
+    }
+
     # Build residual issues summary from unresolved latest warning rules & regression pages
     residual: list[dict[str, Any]] = []
     if state.get("regression_pages") or (

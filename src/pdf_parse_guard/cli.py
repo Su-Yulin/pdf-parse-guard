@@ -2,7 +2,10 @@
 from __future__ import annotations
 
 import argparse
+import ctypes
 import json
+import locale
+import os
 import re
 import sys
 from pathlib import Path
@@ -91,9 +94,76 @@ def _cmd_rules(args: argparse.Namespace) -> int:
     return 0
 
 
+def detect_ui_lang(override: str | None = None) -> str:
+    """Detect user UI language ('en' or 'zh') for human-readable progress messages."""
+    if override in ("en", "zh"):
+        return override
+    env_override = (os.environ.get("PDF_PARSE_GUARD_LANG") or "").strip().lower()
+    if env_override.startswith("zh"):
+        return "zh"
+    if env_override.startswith("en"):
+        return "en"
+    for key in ("LC_ALL", "LC_MESSAGES", "LANG"):
+        val = (os.environ.get(key) or "").strip().lower()
+        if val.startswith("zh"):
+            return "zh"
+    try:
+        loc = (locale.getlocale()[0] or "").lower()
+    except Exception:
+        loc = ""
+    if loc.startswith("zh") or "chinese" in loc:
+        return "zh"
+    if sys.platform == "win32":
+        try:
+            lang_id = ctypes.windll.kernel32.GetUserDefaultUILanguage()
+            if (lang_id & 0x3FF) == 0x04:
+                return "zh"
+        except Exception:
+            pass
+    return "en"
+
+
+def _format_cli_hint(tokens: list[str]) -> str:
+    """Format CLI tokens for copy-paste, quoting any token containing whitespace."""
+    return " ".join(f'"{t}"' if any(ch.isspace() for ch in t) else t for t in tokens)
+
+
+def _format_progress_line(state: dict[str, Any], ui_lang: str = "en") -> str:
+    """Format single-line human-readable iteration progress from state['progress']."""
+    prog = state.get("progress")
+    if isinstance(prog, dict):
+        seen = int(prog.get("seen_pages", len(state.get("seen_pages") or [])))
+        req_cov = int(prog.get("required_coverage", 0))
+        streak = int(prog.get("clean_streak", 0))
+        req_streak = int(prog.get("required_clean_streak", 0))
+        exp = int(prog.get("explore_rounds", 0))
+        max_r = int(prog.get("max_rounds", 0))
+    else:
+        cfg = state.get("config_snapshot") or {}
+        seen = len(state.get("seen_pages") or [])
+        total = int(state.get("total_pages", 0))
+        min_pages = int(cfg.get("min_coverage_pages", 12))
+        min_ratio = float(cfg.get("min_coverage_ratio", 0.05))
+        import math
+
+        req_cov = min(total, max(min_pages, math.ceil(total * min_ratio))) if total > 0 else 0
+        streak = 0
+        req_streak = int(cfg.get("consecutive_ok_rounds", 2))
+        exp = sum(1 for r in (state.get("rounds") or []) if r.get("mode") == "explore")
+        max_r = int(cfg.get("max_rounds", 8))
+    if ui_lang == "zh":
+        return f"覆盖 {seen}/{req_cov} 页 | 连续达标 {streak}/{req_streak} 轮 | 探索轮次 {exp}/{max_r}"
+    return (
+        f"coverage={seen}/{req_cov} pages | "
+        f"clean_streak={streak}/{req_streak} rounds | "
+        f"explore_rounds={exp}/{max_r}"
+    )
+
+
 def _cmd_probe(args: argparse.Namespace) -> int:
     gp = load_profile(args.config)
     _validate_genre_arg(args.genre, gp)
+    ui_lang = detect_ui_lang(getattr(args, "ui_lang", None))
     target = Path(args.path).expanduser().resolve()
     if not target.exists():
         raise SystemExit(f"Path not found: {target}")
@@ -102,7 +172,14 @@ def _cmd_probe(args: argparse.Namespace) -> int:
         raise SystemExit(f"No PDF files found in: {target}")
 
     results = []
-    for pdf in pdfs:
+    for idx, pdf in enumerate(pdfs, start=1):
+        if len(pdfs) > 1:
+            msg = (
+                f"[{idx}/{len(pdfs)}] 正在体检 {pdf.name} ..."
+                if ui_lang == "zh"
+                else f"[{idx}/{len(pdfs)}] Probing {pdf.name} ..."
+            )
+            print(msg, file=sys.stderr, flush=True)
         prof = detect_pdf_profile(pdf, profile=gp)
         if args.lang:
             prof["lang"] = args.lang
@@ -133,7 +210,7 @@ def _cmd_probe(args: argparse.Namespace) -> int:
         fw = ", ".join(p["font_warnings"]) or "OK"
         print(f"{p['file']} ({p['total_pages']}pp) | {p['lang']}/{p['layer']}/{p['genre']} | fonts={fw}")
         print(f"  -> preset: {d['label']} | {d['reason']}")
-        print(f"  -> cli:    {' '.join(item['suggested_cli'])}")
+        print(f"  -> cli:    {_format_cli_hint(item['suggested_cli'])}")
         if item.get("python_options"):
             print("  -> python (recommended for Docling #4082 safety):")
             for line in item["python_options"].splitlines():
@@ -401,6 +478,7 @@ def _cmd_iterate_record(args: argparse.Namespace) -> int:
     if args.json:
         print(json.dumps(state, indent=2, ensure_ascii=False))
         return 0
+    ui_lang = detect_ui_lang(getattr(args, "ui_lang", None))
     latest = state["rounds"][-1]
     print(
         f"Recorded round #{latest['round_index']} ({latest['mode']}) | "
@@ -408,6 +486,20 @@ def _cmd_iterate_record(args: argparse.Namespace) -> int:
         + (f" ({state['stop_reason']})" if state.get("stop_reason") else "")
     )
     print(f"  seen={len(state['seen_pages'])}/{state['total_pages']} | regression_pages={state['regression_pages']}")
+    prog_label = "进度" if ui_lang == "zh" else "progress"
+    print(f"  {prog_label}: {_format_progress_line(state, ui_lang=ui_lang)}")
+    if args.bank:
+        if state["status"] == "CONVERGED":
+            resolved = Path(args.bank).expanduser().resolve()
+            if ui_lang == "zh":
+                print(f"  回归库: 已更新 {resolved}")
+            else:
+                print(f"  bank: updated {resolved}")
+        else:
+            if ui_lang == "zh":
+                print(f"  回归库: 暂缓写入（{args.bank} 将在 status=CONVERGED 收敛后自动生成）")
+            else:
+                print(f"  bank: deferred ({args.bank} writes automatically once status=CONVERGED)")
     return 0
 
 
@@ -436,7 +528,10 @@ def _cmd_iterate_status(args: argparse.Namespace) -> int:
         f"{state['book_id']} | engine={state['engine']} | {state['lang']}/{state['layer']}/{state['genre']} | "
         f"status={state['status']}" + (f" ({state['stop_reason']})" if state.get("stop_reason") else "")
     )
+    ui_lang = detect_ui_lang(getattr(args, "ui_lang", None))
     print(f"  rounds={len(state['rounds'])} | seen={len(state['seen_pages'])}/{state['total_pages']} | regression={state['regression_pages']}")
+    prog_label = "进度" if ui_lang == "zh" else "progress"
+    print(f"  {prog_label}: {_format_progress_line(state, ui_lang=ui_lang)}")
     if state.get("residual_issues"):
         print(f"  residual_issues={len(state['residual_issues'])}")
     return 0
@@ -535,6 +630,7 @@ def build_parser() -> argparse.ArgumentParser:
     p_probe.add_argument("--lang", choices=["en", "de", "zh", "multi"])
     p_probe.add_argument("--layer", choices=["native", "broken", "scan"])
     p_probe.add_argument("--genre", help="Override detected genre (supports custom/child genres).")
+    p_probe.add_argument("--ui-lang", choices=["auto", "en", "zh"], default="auto", help="Language for human-readable progress messages.")
     p_probe.add_argument("--json", action="store_true")
     p_probe.set_defaults(func=_cmd_probe)
 
@@ -599,6 +695,7 @@ def build_parser() -> argparse.ArgumentParser:
     pi_rec.add_argument("--false-positive", action="append", help="Rule ID confirmed as false positive in this round (repeatable).")
     pi_rec.add_argument("--bank", help="Optional engine-specific cross-book regression bank JSON path.")
     pi_rec.add_argument("--config", help="Optional TOML profile override.")
+    pi_rec.add_argument("--ui-lang", choices=["auto", "en", "zh"], default="auto", help="Language for human-readable progress messages.")
     pi_rec.add_argument("--json", action="store_true")
     pi_rec.set_defaults(func=_cmd_iterate_record)
 
@@ -611,6 +708,7 @@ def build_parser() -> argparse.ArgumentParser:
 
     pi_stat = iter_sub.add_parser("status", help="Inspect current iteration state status.")
     pi_stat.add_argument("--state", required=True, help="Iteration state JSON path.")
+    pi_stat.add_argument("--ui-lang", choices=["auto", "en", "zh"], default="auto", help="Language for human-readable progress messages.")
     pi_stat.add_argument("--json", action="store_true")
     pi_stat.set_defaults(func=_cmd_iterate_status)
 

@@ -1,4 +1,4 @@
-# Adaptive Iteration & Cross-Book Evolution (`v0.2.0`)
+# Adaptive Iteration & Cross-Book Evolution (`v0.2.1`)
 
 Use this reference when tuning presets and rules across multiple rounds or multiple books. Always keep **Docling** and **MinerU** tracks strictly separate (separate `--engine`, state directories, and `*_bank.json` files).
 
@@ -44,7 +44,16 @@ pdf-parse-guard iterate record --state states/book1.json --sample round1_sample.
 - Use `--mode explore` for unseen pages and `--mode regression` when re-checking previously failing pages after a preset tweak.
 - Use `--false-positive RULE_ID` (repeatable) if visual review confirms a finding is a false positive.
 - Keep separate regression banks per engine: `docling_bank.json` vs `mineru_bank.json`.
-- **Bank write timing**: `*_bank.json` is created or updated **only once a book reaches converged status** (meeting both `consecutive_ok_rounds` and minimum coverage `max(12, ceil(total * 0.05))`). Nothing is written to the bank while `status=CONTINUE`.
+- **Bank write timing**: `*_bank.json` is created or updated **only once a book reaches converged status** (meeting both `consecutive_ok_rounds` and minimum coverage `max(12, ceil(total * 0.05))`). Nothing is written to the bank while `status=CONTINUE`. In `v0.2.1+`, `iterate record` prints `bank: deferred (...)` explicitly until convergence.
+
+### Per-Round Progress Template (keep users informed without spinners)
+
+Emit concise 1–2 line plain-language updates **in the user's language** (keeping CLI flags, file paths, and rule IDs verbatim) at each milestone instead of running silently:
+- **Before external parse**: `[Round 2/8] Picked 2 unseen pages (P.2, P.75); running MinerU (standard/txt), typically ~10–30s…`
+- **After `iterate record` (`CONTINUE`)**: `[Round 2 done] 1 formula WARN added to regression | coverage=4/21 pages, clean_streak=0/2 rounds (bank deferred until CONVERGED) | Next: run iterate search and re-check past failing pages.`
+- **On stop (`CONVERGED` / `TRIPPED`)**: `[CONVERGED] Locked mineru(standard/txt) after 2 clean rounds (21/21 coverage); regression bank updated.` (or list `residual_issues` if `TRIPPED`).
+
+*(Example in Chinese: `【第 2 轮完成】新页检出 1 处 WARN，已加入回归池｜覆盖 4/21 页，连续达标 0/2 轮（bank 将在收敛后自动生成）｜下一步：运行 iterate search 并复查旧出错页。`)*
 
 ### Step E: Guided parameter search & status check
 

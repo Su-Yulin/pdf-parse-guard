@@ -1,7 +1,7 @@
 ---
 name: pdf-parse-guard
 description: Catch silent PDF parsing errors in Docling and MinerU before and after converting textbooks, handbooks, slides, or dictionaries to Markdown for LLMs and RAG. Use when a user wants to probe PDF font health, get engine-specific presets, spot-check risky pages, QA-check or compare Docling/MinerU Markdown outputs, apply minimal fallback image crops to broken blocks, or run v0.2 multi-round adaptive iteration and cross-book profile evolution. Do NOT use for ordinary "read or summarize this PDF" requests unrelated to Docling/MinerU parsing quality.
-version: 0.2.0
+version: 0.2.1
 license: MIT
 compatibility: Python 3.10+ (pypdf, pypdfium2, latex2mathml, markdown-it-py; optional Pillow for fallback_crop). Core probe, sample, check, compare, rules, iterate, and evolve workflows require no Docling/MinerU or heavy model dependencies.
 metadata:
@@ -63,7 +63,7 @@ Optional flags: `--config my_profile.toml`, `--lang en|de|zh|multi`, `--layer na
 
 - **Do not blindly force full-page OCR**: Healthy native PDFs should stay on `do_ocr=False` (Docling) or `ocr_mode=txt` (MinerU); only flagged `broken` or `scan` layers should route to OCR.
 - **Override heuristic guesses**: `lang` and `genre` detection are heuristic—pass `--lang` or `--genre` explicitly when a sample looks misclassified (for example, Chinese scanned textbooks defaulting to `en/scan` or landscape scanned forms guessed as `slides`).
-- **Adjust `suggested_cli` for your local engine version**: Quote PDF paths that contain spaces; `mineru-kit parse` (4.4+) requires `-o <output>`, and Docling 2.x uses `docling convert "<pdf>" ...` (for `broken` layers, prefer the emitted `python_options` constructor-safe snippet).
+- **Adjust `suggested_cli` if needed**: Starting in `v0.2.1`, `probe` includes `-o <output>` (MinerU `mineru-kit parse`), the `convert` subcommand (Docling 2.x), and quoted paths containing spaces. For Docling `broken` layers, still prefer the emitted `python_options` constructor-safe snippet.
 
 ### 2. Risk-Based Spot-Check, QA & Compare (`sample`, `check`, `compare`)
 
@@ -99,6 +99,14 @@ pdf-parse-guard init -o my_profile.toml
 ```
 
 *(On Windows PowerShell 5.1, use `Get-Content my_profile.toml -Encoding UTF8` when previewing UTF-8 TOML files containing Chinese or German keywords.)*
+
+## Progress Feedback (Keep Users Informed)
+
+Never run multi-step or multi-round workflows silently—users often think long parser runs stalled or flags were ignored. **Match the user's language** for all progress updates and explanations (e.g., Chinese, English, German) while keeping CLI flags, file paths, and rule IDs verbatim. Emit brief **1–2 line plain-language status updates** (no terminal spinners) at key milestones:
+- **After `probe`**: state detected `lang/layer/genre`, font warnings, and the chosen engine preset.
+- **Before calling Docling / MinerU**: announce the round, page count/numbers, engine preset, and rough wait (e.g., 10–60s for a mini-PDF; longer for OCR).
+- **After `iterate record`**: report warnings caught, `coverage`, `clean_streak`, `explore_rounds`, and remind the user that `*_bank.json` writes only once `status=CONVERGED`.
+- **On `CONVERGED` / `TRIPPED` / `evolve`**: summarize final preset, residual issues, or profile updates.
 
 ## On-Demand References
 

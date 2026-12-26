@@ -7,8 +7,9 @@ from pathlib import Path
 import pytest
 from pypdf import PdfWriter
 
+from pdf_parse_guard.adapters.docling_cli import build_docling_hint
 from pdf_parse_guard.adapters.mineru_cli import build_mineru_hint
-from pdf_parse_guard.cli import main
+from pdf_parse_guard.cli import detect_ui_lang, main
 from pdf_parse_guard.compare import load_summary_items
 from pdf_parse_guard.probe import PROPRIETARY_MATH_FONT_RE
 
@@ -129,10 +130,152 @@ def test_mineru_hint_uses_mineru_kit_parse() -> None:
     cmd = build_mineru_hint("book.pdf", {"tier": "advanced", "ocr_mode": "ocr", "format": "zip", "disable_image_analysis": True})
     assert cmd[1] == "parse"
     assert cmd[2] == "book.pdf"
+    assert "-o" in cmd and "book_mineru.zip" in cmd
     assert "-f" in cmd and "zip" in cmd
     assert "--tier" in cmd and "advanced" in cmd
     assert "--ocr-mode" in cmd and "ocr" in cmd
     assert "--disable-image-analysis" in cmd
+
+
+def test_docling_hint_uses_convert_subcommand() -> None:
+    cmd_native = build_docling_hint("book.pdf", {"do_ocr": False, "do_table_structure": True, "table_mode": "accurate"})
+    assert cmd_native[1] == "convert"
+    assert cmd_native[2] == "book.pdf"
+    assert "--no-ocr" in cmd_native
+    assert "--table-mode" in cmd_native and "accurate" in cmd_native
+
+    cmd_ocr = build_docling_hint(
+        "book.pdf",
+        {"do_ocr": True, "ocr_lang": ["en"], "ocr_mode": "full_page", "do_formula_enrichment": True},
+    )
+    assert cmd_ocr[1] == "convert"
+    assert "--ocr" in cmd_ocr
+    assert "--ocr-lang" in cmd_ocr and "en" in cmd_ocr
+    assert "--force-ocr" in cmd_ocr
+    assert "--enrich-formula" in cmd_ocr
+
+
+def test_detect_ui_lang_env_and_override(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.delenv("PDF_PARSE_GUARD_LANG", raising=False)
+    for k in ("LC_ALL", "LC_MESSAGES", "LANG"):
+        monkeypatch.delenv(k, raising=False)
+
+    assert detect_ui_lang("zh") == "zh"
+    assert detect_ui_lang("en") == "en"
+
+    monkeypatch.setenv("PDF_PARSE_GUARD_LANG", "zh_CN")
+    assert detect_ui_lang("auto") == "zh"
+    monkeypatch.setenv("PDF_PARSE_GUARD_LANG", "en_US")
+    assert detect_ui_lang("auto") == "en"
+
+    monkeypatch.delenv("PDF_PARSE_GUARD_LANG", raising=False)
+    monkeypatch.setenv("LANG", "zh_CN.UTF-8")
+    assert detect_ui_lang("auto") == "zh"
+
+
+def test_probe_directory_emits_stderr_progress_without_breaking_json(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    _make_blank_pdf(tmp_path / "a.pdf")
+    _make_blank_pdf(tmp_path / "b.pdf")
+
+    assert main(["probe", str(tmp_path), "--engine", "mineru", "--ui-lang", "en", "--json"]) == 0
+    cap_en = capsys.readouterr()
+    assert "[1/2] Probing a.pdf" in cap_en.err
+    assert "[2/2] Probing b.pdf" in cap_en.err
+    payload_en = json.loads(cap_en.out)
+    assert isinstance(payload_en, list) and len(payload_en) == 2
+
+    assert main(["probe", str(tmp_path), "--engine", "mineru", "--ui-lang", "zh", "--json"]) == 0
+    cap_zh = capsys.readouterr()
+    assert "[1/2] 正在体检 a.pdf" in cap_zh.err
+    assert "[2/2] 正在体检 b.pdf" in cap_zh.err
+    payload_zh = json.loads(cap_zh.out)
+    assert isinstance(payload_zh, list) and len(payload_zh) == 2
+
+
+def test_iterate_record_and_status_print_progress_and_deferred_bank(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    pdf = tmp_path / "book.pdf"
+    w = PdfWriter()
+    w.add_blank_page(width=612, height=792)
+    w.add_blank_page(width=612, height=792)
+    with open(pdf, "wb") as f:
+        w.write(f)
+
+    state_path = tmp_path / "state.json"
+    bank_path = tmp_path / "mineru_bank.json"
+    sum_p1 = tmp_path / "sum_p1.json"
+    sum_p2 = tmp_path / "sum_p2.json"
+    sum_p1.write_text(
+        json.dumps({"engine": "mineru", "pages": [{"page_no": 1, "findings": []}]}),
+        encoding="utf-8",
+    )
+    sum_p2.write_text(
+        json.dumps({"engine": "mineru", "pages": [{"page_no": 2, "findings": []}]}),
+        encoding="utf-8",
+    )
+
+    assert main(["iterate", "init", str(pdf), "--engine", "mineru", "--state", str(state_path)]) == 0
+    capsys.readouterr()
+
+    # Round 1 (en): CONTINUE, bank deferred
+    assert (
+        main(
+            [
+                "iterate",
+                "record",
+                "--state",
+                str(state_path),
+                "--summary",
+                str(sum_p1),
+                "--mode",
+                "explore",
+                "--bank",
+                str(bank_path),
+                "--ui-lang",
+                "en",
+            ]
+        )
+        == 0
+    )
+    out_r1 = capsys.readouterr().out
+    assert "status=CONTINUE" in out_r1
+    assert "progress: coverage=1/2 pages | clean_streak=1/2 rounds | explore_rounds=1/8" in out_r1
+    assert "bank: deferred" in out_r1
+    assert not bank_path.exists()
+
+    # Status command in zh
+    assert main(["iterate", "status", "--state", str(state_path), "--ui-lang", "zh"]) == 0
+    out_stat = capsys.readouterr().out
+    assert "进度: 覆盖 1/2 页 | 连续达标 1/2 轮 | 探索轮次 1/8" in out_stat
+
+    # Round 2 (zh): CONVERGED, bank updated
+    assert (
+        main(
+            [
+                "iterate",
+                "record",
+                "--state",
+                str(state_path),
+                "--summary",
+                str(sum_p2),
+                "--mode",
+                "explore",
+                "--bank",
+                str(bank_path),
+                "--ui-lang",
+                "zh",
+            ]
+        )
+        == 0
+    )
+    out_r2 = capsys.readouterr().out
+    assert "status=CONVERGED" in out_r2
+    assert "进度: 覆盖 2/2 页 | 连续达标 2/2 轮 | 探索轮次 2/8" in out_r2
+    assert "回归库: 已更新" in out_r2
+    assert bank_path.is_file()
 
 
 def test_proprietary_math_font_regex_matches_mtsyn() -> None:
