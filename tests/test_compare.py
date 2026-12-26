@@ -49,3 +49,16 @@ def test_load_summary_items_accepts_utf8_bom(tmp_path: Path) -> None:
     items = load_summary_items([str(p)])
     assert len(items) == 1
     assert items[0][1]["pdf"] == "book.pdf"
+
+
+def test_load_summary_items_accepts_utf16_le_and_be_bom(tmp_path: Path) -> None:
+    payload = '{"engine":"docling","pdf":"book.pdf","pages":[{"page_no":1,"text_len":12,"findings":[]}]}'
+    p_le = tmp_path / "utf16le.json"
+    p_le.write_bytes(b"\xff\xfe" + payload.encode("utf-16-le"))
+    p_be = tmp_path / "utf16be.json"
+    p_be.write_bytes(b"\xfe\xff" + payload.encode("utf-16-be"))
+
+    items = load_summary_items([str(p_le), str(p_be)])
+    assert len(items) == 2
+    assert items[0][1]["engine"] == "docling"
+    assert items[1][1]["engine"] == "docling"

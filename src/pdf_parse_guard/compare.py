@@ -84,6 +84,13 @@ def _normalize_summary(data: Any, source: str) -> dict[str, Any]:
     raise SystemExit(f"Invalid summary JSON (missing 'pages' or 'findings'): {source}")
 
 
+def _read_text_auto_encoding(path: Path) -> str:
+    raw = path.read_bytes()
+    if raw.startswith((b"\xff\xfe", b"\xfe\xff")):
+        return raw.decode("utf-16")
+    return raw.decode("utf-8-sig")
+
+
 def load_summary_items(specs: list[str]) -> list[tuple[str, dict[str, Any]]]:
     items: list[tuple[str, dict[str, Any]]] = []
     for raw in specs:
@@ -91,7 +98,7 @@ def load_summary_items(specs: list[str]) -> list[tuple[str, dict[str, Any]]]:
             label, path_s = raw.split("=", 1)
         else:
             label, path_s = "", raw
-        data = json.loads(Path(path_s).expanduser().resolve().read_text(encoding="utf-8-sig"))
+        data = json.loads(_read_text_auto_encoding(Path(path_s).expanduser().resolve()))
         norm = _normalize_summary(data, path_s)
         items.append((label or _engine_label(norm), norm))
     return items
