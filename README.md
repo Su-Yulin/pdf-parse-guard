@@ -2,18 +2,19 @@
 
 [English](README.md) | [简体中文](README.zh-CN.md)
 
-**Catch silent PDF parsing errors in Docling and MinerU with quality-first presets, risk-based spot-checks, and minimal image-crop fallback.**
+**Catch silent PDF parsing errors in Docling and MinerU — with quality-first presets, risk-based spot-checks, minimal image-crop fallback, adaptive local-library iteration, and an evolving QA rule library.**
 
 ![Real legacy font leak case: Docling emits HS11005 and shoves inline formulas to the paragraph end](docs/assets/hero_silent_swap_en.png)
 
 Parsers often finish silently with all-clear flags (even `parse_score = 1.0 / EXCELLENT`), yet turn `≠` into `HS11005` or `3`, push inline math to the end of a paragraph, or drop denominators from nested table fractions — especially in **classic multi-edition textbooks with decorative layouts that aid human understanding**.
 
-`pdf-parse-guard` does not replace your engine (and is unrelated to prompt-injection filters like `pdfguardrail`), adds negligible overhead, and works out of the box with separated presets for Docling and MinerU. *(A separate repository for cross-engine auto-routing is currently in development.)*
+`pdf-parse-guard` does not replace your engine (and is unrelated to prompt-injection filters like `pdfguardrail`), has zero heavy model dependencies, and adds negligible overhead. Rather than a static one-off script, it works out of the box while continuously adapting presets and QA rules to your own library. *(A separate repository for cross-engine auto-routing is currently in development.)*
 
 Highlights:
-- **Two strictly separated quality-first preset libraries** for common document types (one for Docling, one for MinerU);
-- **Automatic risk-based page sampling** to inspect the 4–6 most suspicious pages before committing to a full book;
-- **One-prompt continuous iteration** on your local library with any agent harness (Claude Code, Antigravity, Pi, etc.) via an editable local TOML profile (also manually tunable).
+- **Adaptive closed-loop iteration on your own library**: Pair with any agent harness (DeepSeek Harness, Claude Code, Antigravity, Pi, etc.) for **non-repeating sampling, failing-page regression checks, and guided small-step parameter search** — plus cross-book sampling-priority updates and `extends`-based genre splitting/merging stored in an editable local TOML profile (also manually tunable);
+- **Continuously collected & generalized QA rules**: Ships with **31** general invariant rules distilled from real parsing failures; log new edge cases as candidate rules and consolidate them into reusable root-cause checks with positive/negative tests at a configurable threshold or on demand (governed by [PATCH_LEDGER.md](PATCH_LEDGER.md) with zero book/publisher hardcoding);
+- **Out-of-the-box quality with separated engine presets**: Strictly separate quality-first preset libraries for Docling and MinerU, automatic 4–6 page pre-run spot-checks with side-by-side HTML reports, and minimal image-crop fallback that replaces only confirmed broken blocks without touching healthy equations;
+- **Lightweight & agent-ready**: Install via `pip install pdf-parse-guard` or use the bundled Agent Skill (`skills/pdf-parse-guard/`, with localized progress updates), with structured `--json` outputs and standalone MathML HTML reports.
 
 ![pdf-parse-guard overview diagram](docs/assets/overview.svg)
 
