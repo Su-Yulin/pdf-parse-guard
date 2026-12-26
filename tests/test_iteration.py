@@ -1,0 +1,145 @@
+"""Tests for single-book iteration ledger, explore/regression separation, and circuit breakers."""
+from __future__ import annotations
+
+import json
+from pathlib import Path
+
+import pytest
+from pypdf import PdfWriter
+
+from pdf_parse_guard.iteration import init_book_state, load_json_file, record_round
+
+
+def _make_pdf(path: Path, pages: int = 30) -> Path:
+    w = PdfWriter()
+    for _ in range(pages):
+        w.add_blank_page(width=595, height=842)
+    with path.open("wb") as f:
+        w.write(f)
+    return path
+
+
+def _summary(page_no: int, rule_ids: list[str] | None = None, elapsed: float = 1.0) -> dict:
+    findings = [
+        {"rule_id": rid, "title": rid, "severity": "warn", "message": "err"}
+        for rid in (rule_ids or [])
+    ]
+    return {
+        "pages": [{"page_no": page_no, "text_len": 100, "findings": findings}],
+        "elapsed_sec": elapsed,
+    }
+
+
+def test_converges_only_after_consecutive_ok_and_min_coverage(tmp_path: Path) -> None:
+    pdf = _make_pdf(tmp_path / "book.pdf", pages=40)
+    bank = tmp_path / "mineru_bank.json"
+    st = init_book_state(pdf, engine="mineru")
+    st["config_snapshot"]["min_coverage_pages"] = 4
+    st["config_snapshot"]["min_coverage_ratio"] = 0.1
+    st["config_snapshot"]["consecutive_ok_rounds"] = 2
+
+    # Round 1: clean, only 2 pages (< 4 required) -> CONTINUE
+    record_round(st, [_summary(1), _summary(2)], mode="explore", bank_path=bank)
+    assert st["status"] == "CONTINUE"
+    assert not bank.exists()
+
+    # Round 2: clean, now 4 pages and 2 consecutive clean rounds -> CONVERGED
+    record_round(st, [_summary(3), _summary(4)], mode="explore", bank_path=bank)
+    assert st["status"] == "CONVERGED"
+    assert st["stop_reason"] == "consecutive_ok_and_min_coverage"
+    assert bank.is_file()
+    bank_data = load_json_file(bank)
+    assert bank_data["engine"] == "mineru"
+    assert "book" in bank_data["books"]
+
+
+def test_regression_bank_refuses_mixing_engines(tmp_path: Path) -> None:
+    pdf = _make_pdf(tmp_path / "b.pdf", pages=10)
+    bank = tmp_path / "bank.json"
+    s1 = init_book_state(pdf, engine="docling")
+    s1["config_snapshot"]["min_coverage_pages"] = 2
+    s1["config_snapshot"]["consecutive_ok_rounds"] = 1
+    record_round(s1, [_summary(1), _summary(2)], mode="explore", bank_path=bank)
+    assert s1["status"] == "CONVERGED"
+
+    s2 = init_book_state(pdf, engine="mineru")
+    s2["config_snapshot"]["min_coverage_pages"] = 2
+    s2["config_snapshot"]["consecutive_ok_rounds"] = 1
+    with pytest.raises(ValueError, match="engine mismatch"):
+        record_round(s2, [_summary(1), _summary(2)], mode="explore", bank_path=bank)
+
+
+def test_regression_failure_resets_streak_and_does_not_inflate_seen(tmp_path: Path) -> None:
+    pdf = _make_pdf(tmp_path / "book.pdf", pages=40)
+    st = init_book_state(pdf, engine="docling")
+    st["config_snapshot"]["min_coverage_pages"] = 2
+    st["config_snapshot"]["consecutive_ok_rounds"] = 2
+
+    record_round(st, [_summary(1, ["table_shape"])], mode="explore")
+    assert st["seen_pages"] == [1]
+    assert st["regression_pages"] == [1]
+
+    record_round(st, [_summary(2), _summary(3)], mode="explore")
+    assert st["status"] == "CONTINUE"
+
+    # Regression check on page 1 still fails -> must NOT inflate seen_pages and resets streak
+    record_round(st, [_summary(1, ["table_shape"])], mode="regression")
+    assert st["seen_pages"] == [1, 2, 3]
+    assert st["last_event"] == "REGRESSION_FAILED"
+    assert st["status"] == "CONTINUE"
+
+    # One clean explore round is not enough (streak reset)
+    record_round(st, [_summary(4)], mode="explore")
+    assert st["status"] == "CONTINUE"
+
+    # Second clean explore round converges
+    record_round(st, [_summary(5)], mode="explore")
+    assert st["status"] == "CONVERGED"
+
+
+def test_circuit_breakers_max_rounds_stagnation_and_exhausted(tmp_path: Path) -> None:
+    pdf = _make_pdf(tmp_path / "book.pdf", pages=20)
+
+    # Stagnation breaker
+    st_stag = init_book_state(pdf, engine="mineru")
+    st_stag["config_snapshot"]["stagnation_rounds"] = 1  # trips on 2 non-decreasing bad rounds
+    st_stag["config_snapshot"]["max_rounds"] = 10
+    record_round(st_stag, [_summary(1, ["replacement"])], mode="explore")
+    assert st_stag["status"] == "CONTINUE"
+    record_round(st_stag, [_summary(2, ["replacement"])], mode="explore")
+    assert st_stag["status"] == "TRIPPED"
+    assert st_stag["stop_reason"] == "stagnation_detected"
+    assert len(st_stag["residual_issues"]) == 1
+
+    # Max rounds breaker
+    st_max = init_book_state(pdf, engine="docling")
+    st_max["config_snapshot"]["max_rounds"] = 2
+    st_max["config_snapshot"]["min_coverage_pages"] = 10
+    record_round(st_max, [_summary(1)], mode="explore")
+    record_round(st_max, [_summary(2)], mode="explore")
+    assert st_max["status"] == "TRIPPED"
+    assert st_max["stop_reason"] == "max_rounds_reached"
+
+    # Pool exhausted breaker
+    small_pdf = _make_pdf(tmp_path / "tiny.pdf", pages=2)
+    st_ex = init_book_state(small_pdf, engine="mineru")
+    st_ex["config_snapshot"]["consecutive_ok_rounds"] = 3
+    record_round(st_ex, [_summary(1), _summary(2)], mode="explore")
+    assert st_ex["status"] == "TRIPPED"
+    assert st_ex["stop_reason"] == "pool_exhausted"
+
+
+def test_batch_collapsed_summary_updates_category_stats(tmp_path: Path) -> None:
+    pdf = _make_pdf(tmp_path / "book.pdf", pages=40)
+    st = init_book_state(pdf, engine="docling")
+    manifest = {
+        "pages": [
+            {"page_no": 5, "primary_category": "formula", "reasons": ["genre_priority:stem_textbook:formula"]},
+            {"page_no": 12, "primary_category": "table", "reasons": ["genre_priority:stem_textbook:table"]},
+        ]
+    }
+    record_round(st, [_summary(1, ["formula_swallows_prose"])], sample_manifest=manifest, mode="explore")
+    assert st["rounds"][-1]["attribution"] == "batch_collapsed"
+    assert st["seen_pages"] == [5, 12]
+    assert st["category_stats"]["formula"] == {"sampled": 1, "warn_hits": 1}
+    assert st["category_stats"]["table"] == {"sampled": 1, "warn_hits": 1}

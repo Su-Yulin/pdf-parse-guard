@@ -96,6 +96,28 @@ def test_check_json_feeds_directly_into_compare(tmp_path: Path, capsys: pytest.C
     assert "?" not in report
 
 
+def test_check_json_out_writes_utf8_directly_for_compare(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
+    md_a = tmp_path / "a.md"
+    md_b = tmp_path / "b.md"
+    md_a.write_text("# Bad\n\nGlyph \ue001 here.\n", encoding="utf-8")
+    md_b.write_text("# Good\n\nClean text here.\n", encoding="utf-8")
+
+    sum_a = tmp_path / "a_summary.json"
+    sum_b = tmp_path / "b_summary.json"
+    assert main(["check", str(md_a), "--engine", "mineru", "--elapsed", "1.2", "-o", str(sum_a)]) == 0
+    assert "Wrote JSON summary:" in capsys.readouterr().out
+    assert main(["check", str(md_b), "--engine", "docling", "--elapsed", "2.3", "--json-out", str(sum_b), "--json"]) == 0
+    captured = capsys.readouterr()
+    assert json.loads(captured.out)["engine"] == "docling"
+    assert "Wrote JSON summary:" in captured.err
+
+    # Ensure raw file starts as UTF-8 JSON (no UTF-16 BOM from shell redirection)
+    assert sum_a.read_bytes().startswith(b"{")
+    out_cmp = tmp_path / "compare.md"
+    assert main(["compare", str(sum_a), str(sum_b), "-o", str(out_cmp)]) == 0
+    assert "replacementx1" in out_cmp.read_text(encoding="utf-8")
+
+
 def test_compare_rejects_invalid_json_schema(tmp_path: Path) -> None:
     bad = tmp_path / "bad.json"
     bad.write_text('{"hello": "world"}', encoding="utf-8")
