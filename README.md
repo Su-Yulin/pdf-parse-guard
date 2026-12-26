@@ -137,6 +137,63 @@ Some layouts (such as block matrices with auxiliary guide lines added for clarit
    - **Guided preset search**: prunes invalid choices during preflight, then steps methodically per engine (MinerU tier ladder; Docling symptom-directed single-variable toggles) with quality strictly ahead of speed;
    - **Extensible taxonomy & governance**: add, **split, or merge** material types via parent-child inheritance (`extends`) in your local TOML; detect conflicting presets or rules within the same text layer to emit minimal split patches; combine a configurable soft generalization threshold with always-available on-demand audits.
 
+<details>
+<summary><b>Expand architecture & adaptive iteration flowcharts (for curious readers & AI Agents)</b></summary>
+
+#### 1) Overall Architecture (Docling & MinerU Kept Strictly Separate)
+
+```mermaid
+flowchart TD
+    A["1. Extensible Taxonomy & Config (TOML + extends)"] --> B["2. Stateful Sampler (sample --state: exclude Seen + window shift)"]
+    B --> C["3. External Parser (Docling / MinerU strictly separate)"]
+    C --> D["4. Scoped Rule Registry (check: root-cause layer + inherited genres)"]
+    D --> E["5. Iteration Ledger & Evolution Engine (iterate / evolve, local JSON)"]
+    E -- "Preset search & hit-rate feedback" --> A
+    E -- "Same-layer conflict: split/merge patch" --> A
+    E -- "Soft threshold / --now: consolidation audit" --> D
+```
+
+#### 2) Single-Book Convergence, Guided Search & Circuit Breaker (`iterate`)
+
+```mermaid
+flowchart TD
+    S0["iterate init (create book state ledger)"] --> S1["sample --state (exclude Seen + shifted window + random slots)"]
+    S1 --> S2["External parser + check"]
+    S2 --> S3["iterate record --mode explore"]
+    S3 --> Q1{"Effective WARN > 0 ?"}
+    Q1 -- "Yes" --> S4["iterate search (hard OCR pruning + tier ladder / single-var toggle)"]
+    S4 --> S5["iterate record --mode regression (re-check failing pages)"]
+    S5 --> Q2{"Circuit breaker? (max rounds / exhausted / stagnation)"}
+    Q2 -- "Yes" --> END1["TRIPPED (residual issue list -> evolve)"]
+    Q2 -- "No" --> S1
+    Q1 -- "No" --> Q3{"K consecutive clean rounds & min coverage ?"}
+    Q3 -- "Yes" --> END2["CONVERGED (upsert into per-engine bank)"]
+    Q3 -- "No" --> S1
+```
+
+#### 3) Cross-Book Taxonomy & Rule Evolution (`evolve`)
+
+```mermaid
+flowchart TD
+    L0["Local per-engine state files (states/)"] --> P["evolve priorities (re-rank only warn_hits > 0 & min samples)"]
+    L0 --> T["evolve taxonomy (same-layer preset / rule FP-TP / risk divergence)"]
+    L0 --> G["evolve govern (configurable soft threshold or --now audit)"]
+    P --> PO["Preview or write user-owned TOML (never bundled defaults)"]
+    T --> TO["Emit minimal extends split patch or sibling merge hint"]
+    G --> GO["Group candidate rules by root-cause layer + flag conflicts"]
+```
+
+#### 4) Module Boundaries (Public Repo vs. Local Workspace)
+
+| Layer | Public Repo (`src/pdf_parse_guard/`) | Local Workspace (Never Committed) |
+| --- | --- | --- |
+| **Taxonomy & Config** | `taxonomy.py`, `config.py`, bundled `profiles/quality_first.toml` | Personal TOML overrides (incl. `extends` subtypes) |
+| **Stateful Sampler** | `probe.py` (Seen exclusion, window shift, `random_slots`) | Sample manifests `sample.json` & mini-PDFs |
+| **Scoped Rule Registry** | `rules/` (31 rules with `layer` / `genres` / `status`), `PATCH_LEDGER.md` | Optional local `candidate_rules` ledger JSON |
+| **Iteration & Evolution** | `iteration.py`, `search.py`, `evolution.py` | Per-book `state.json` & per-engine `*_bank.json` |
+
+</details>
+
 ![Workflow details diagram](docs/assets/workflow_detail.svg)
 
 ---

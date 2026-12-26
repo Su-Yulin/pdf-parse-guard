@@ -139,6 +139,63 @@
    - **有方向的预设微调**：体检阶段先筛掉明显无效的组合，再按引擎各自的参数结构做小步试探（MinerU 逐级升/降档，Docling 按病灶单变量对照），质量严格优先于速度；
    - **可生长的分类与规则**：允许在个人配置里按父子继承（`extends`）新增、**分裂或合并**材料类型；当同一文本层内不同书的预设或规则误报出现冲突时，系统会给出最小分裂补丁；规则泛化提醒阈值可配置，也支持随时手动触发盘点。
 
+<details>
+<summary><b>展开看工程结构与迭代机制流程图（供感兴趣的读者与 Agent 详查）</b></summary>
+
+#### 1）整体工程结构（双引擎各自独立）
+
+```mermaid
+flowchart TD
+    A["1. 可扩展分类与配置层 (TOML + extends)"] --> B["2. 有记忆抽样器 (sample --state: 排除 Seen + 窗口偏移)"]
+    B --> C["3. 外部解析引擎 (Docling / MinerU 各自独立)"]
+    C --> D["4. 分箱规则库 (check: 根因层 + 继承作用域)"]
+    D --> E["5. 迭代账本与演化裁判 (iterate / evolve, 本地 JSON)"]
+    E -- "预设搜索与命中率反馈" --> A
+    E -- "同层冲突: 分裂/合并补丁" --> A
+    E -- "软阈值 / --now: 泛化盘点" --> D
+```
+
+#### 2）单书收敛、定向搜索与熔断（`iterate`）
+
+```mermaid
+flowchart TD
+    S0["iterate init (建单书账本)"] --> S1["sample --state (排除已测页 + 错开窗口 + 随机名额)"]
+    S1 --> S2["外部引擎解析 + check"]
+    S2 --> S3["iterate record --mode explore"]
+    S3 --> Q1{"有效 WARN > 0 ?"}
+    Q1 -- "是" --> S4["iterate search (硬剪枝 + 档位阶梯 / 单变量开关)"]
+    S4 --> S5["iterate record --mode regression (复检旧出错页)"]
+    S5 --> Q2{"触发熔断? (超轮次 / 抽完 / 停滞)"}
+    Q2 -- "是" --> END1["TRIPPED (输出残余清单 -> 转入 evolve)"]
+    Q2 -- "否" --> S1
+    Q1 -- "否" --> Q3{"连续 K 轮达标 且 达最低覆盖 ?"}
+    Q3 -- "是" --> END2["CONVERGED (写入分引擎回归库)"]
+    Q3 -- "否" --> S1
+```
+
+#### 3）跨书分类演化与规则治理（`evolve`）
+
+```mermaid
+flowchart TD
+    L0["本地分引擎状态账本 (states/)"] --> P["evolve priorities (仅重排 warn_hits > 0 且达最小样本的类别)"]
+    L0 --> T["evolve taxonomy (同层预设冲突 / 规则冲突 / 风险分化)"]
+    L0 --> G["evolve govern (可配置软阈值 或 --now 随时触发)"]
+    P --> PO["输出 / 写入个人 TOML (绝不改默认配置)"]
+    T --> TO["生成最小 extends 分裂补丁 或 兄弟合并建议"]
+    G --> GO["按根因层汇总 candidate 规则 + 标出跨书冲突"]
+```
+
+#### 4）模块边界（开源仓 vs 本地工作区）
+
+| 模块 | 开源仓库 (`src/pdf_parse_guard/`) | 本地工作区（不入库） |
+| --- | --- | --- |
+| **分类与配置层** | `taxonomy.py`、`config.py`、默认 `profiles/quality_first.toml` | 个人 TOML 覆盖（含 `extends` 子类型） |
+| **有记忆抽样器** | `probe.py`（排除 `Seen`、窗口偏移、`random_slots`） | 抽样清单 `sample.json` 与切片小 PDF |
+| **分箱规则库** | `rules/`（31 条内置规则：`layer` / `genres` / `status`）、`PATCH_LEDGER.md` | 可选本地 `candidate_rules` 账本 JSON |
+| **迭代与演化** | `iteration.py`、`search.py`、`evolution.py` | 单书 `state.json`、分引擎回归库 `*_bank.json` |
+
+</details>
+
 ![工作流关键细节示意图](docs/assets/workflow_detail.zh-CN.svg)
 
 ---
