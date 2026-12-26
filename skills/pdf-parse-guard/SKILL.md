@@ -62,7 +62,8 @@ pdf-parse-guard probe path/to/book.pdf --engine mineru
 Optional flags: `--config my_profile.toml`, `--lang en|de|zh|multi`, `--layer native|broken|scan`, `--genre <name>`, `--json`.
 
 - **Do not blindly force full-page OCR**: Healthy native PDFs should stay on `do_ocr=False` (Docling) or `ocr_mode=txt` (MinerU); only flagged `broken` or `scan` layers should route to OCR.
-- **Override heuristic guesses**: `lang` and `genre` detection are heuristic—pass `--lang` or `--genre` explicitly when a sample looks misclassified (for example, landscape scanned forms guessed as `slides`).
+- **Override heuristic guesses**: `lang` and `genre` detection are heuristic—pass `--lang` or `--genre` explicitly when a sample looks misclassified (for example, Chinese scanned textbooks defaulting to `en/scan` or landscape scanned forms guessed as `slides`).
+- **Adjust `suggested_cli` for your local engine version**: Quote PDF paths that contain spaces; `mineru-kit parse` (4.4+) requires `-o <output>`, and Docling 2.x uses `docling convert "<pdf>" ...` (for `broken` layers, prefer the emitted `python_options` constructor-safe snippet).
 
 ### 2. Risk-Based Spot-Check, QA & Compare (`sample`, `check`, `compare`)
 
@@ -96,6 +97,8 @@ pdf-parse-guard rules
 # Export an editable TOML profile for thresholds, rule toggles, or custom genres
 pdf-parse-guard init -o my_profile.toml
 ```
+
+*(On Windows PowerShell 5.1, use `Get-Content my_profile.toml -Encoding UTF8` when previewing UTF-8 TOML files containing Chinese or German keywords.)*
 
 ## On-Demand References
 

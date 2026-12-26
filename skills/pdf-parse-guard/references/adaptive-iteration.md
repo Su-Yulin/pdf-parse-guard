@@ -33,7 +33,7 @@ Run Docling or MinerU on `round1.pdf`, then evaluate the Markdown output while r
 pdf-parse-guard check path/to/parsed.md --pdf round1.pdf --page-no 12 --engine mineru -o round1_summary.json
 ```
 
-*(Prefer `-o` / `--json-out` over shell `>` for UTF-8 safety on Windows. Optional `--elapsed <sec>` records runtime for speed-aware comparisons.)*
+*(Prefer `-o` / `--json-out` over shell `>` for UTF-8 safety on Windows. Optional `--elapsed <sec>` records runtime for speed-aware comparisons. Pass `--page-no <N>` only when checking a **single-page** extract; for a **merged multi-page mini-PDF**, omit `--page-no` so default `1` allows `iterate record` to recognize it as a batch-collapsed check rather than attributing all findings only to page `<N>`.)*
 
 ### Step D: Record explore or regression round
 
@@ -44,6 +44,7 @@ pdf-parse-guard iterate record --state states/book1.json --sample round1_sample.
 - Use `--mode explore` for unseen pages and `--mode regression` when re-checking previously failing pages after a preset tweak.
 - Use `--false-positive RULE_ID` (repeatable) if visual review confirms a finding is a false positive.
 - Keep separate regression banks per engine: `docling_bank.json` vs `mineru_bank.json`.
+- **Bank write timing**: `*_bank.json` is created or updated **only once a book reaches converged status** (meeting both `consecutive_ok_rounds` and minimum coverage `max(12, ceil(total * 0.05))`). Nothing is written to the bank while `status=CONTINUE`.
 
 ### Step E: Guided parameter search & status check
 

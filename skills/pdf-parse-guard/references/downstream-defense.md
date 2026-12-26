@@ -27,6 +27,28 @@ Use this reference when handling blocks that OCR/VLM models cannot reliably seri
 
 The comment signals both humans and downstream LLMs to trust the crop image over draft text.
 
+### Minimal Python API example
+
+```python
+from pathlib import Path
+import pypdfium2 as pdfium
+from pdf_parse_guard import fallback_crop as fc
+
+reason = fc.should_crop_item("formula", latex_or_text, w_pt=200, h_pt=60, page_w_pt=595, mode="auto")
+if reason:
+    span = fc.find_replace_span("formula", latex_or_text, page_md)
+    if span:
+        doc = pdfium.PdfDocument("sample.pdf")
+        pil_page = doc[0].render(scale=2.0).to_pil()
+        doc.close()
+        out_png = Path("images/crop_formula_p1_1.png")
+        if fc.crop_norm_bbox_to_png(pil_page, [x0, y0, x1, y1], out_png, pad_px=10):
+            repl = fc.format_replacement_md("formula", 1, 1, out_png.name, reason)
+            page_md = page_md[:span[0]] + repl + page_md[span[1]:]
+```
+
+*(Also exposed for standalone checks: `table_defect_reason(text, max_span=50)` and `code_defect_reason(text)`.)*
+
 ---
 
 ## 2. 4-Tier Downstream LLM / Study-Skill Defense Patch
