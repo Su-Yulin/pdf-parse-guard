@@ -102,7 +102,7 @@ On a 3-page landscape lecture-slide sample, MinerU `basic` took **29.8s** and em
 ### Image Fallback Cases (Docling & MinerU)
 
 #### Case 6: Crop only truly broken blocks — leave healthy large formulas intact
-Some layouts (such as block matrices with auxiliary guide lines added for clarity) are practically impossible for any OCR/VLM model to emit as accurate LaTeX. Instead of re-running the whole book or screenshotting every formula, `fallback_crop` (default `auto`) replaces **only confirmed broken blocks** with high-res original crops plus an inline reason comment. In v0.1, it is exposed as an engine-agnostic Python post-processing module (`pdf_parse_guard.fallback_crop`), keeping the CLI symmetrical across Docling and MinerU.
+Some layouts (such as block matrices with auxiliary guide lines added for clarity) are practically impossible for any OCR/VLM model to emit as accurate LaTeX. Instead of re-running the whole book or screenshotting every formula, `fallback_crop` (default `auto`) replaces **only confirmed broken blocks** with high-res original crops plus an inline reason comment. It is exposed as an engine-agnostic Python post-processing module (`pdf_parse_guard.fallback_crop`), keeping the CLI symmetrical across Docling and MinerU.
 
 ![Minimal fallback crop on an auxiliary-line block matrix](docs/assets/case_fallback_matrix_en.png)
 
@@ -112,7 +112,7 @@ Some layouts (such as block matrices with auxiliary guide lines added for clarit
 1. **Three modes (`auto` default avoids size-based false crops)**:
    - **`auto` (default)**: Checks each element strictly on its own defect signals — **formula** (undecoded marker, PUA/replacement chars, `\intertext`, runaway loops, spaced-out single letters, MathML compile failure), **table** (`rowspan`/`colspan > 50`, column mismatch, single-column prose collapse, garbled chars), and **code** (unescaped `&lt;`/`&gt;`/`&amp;` or replacement chars). Healthy large equations stay untouched.
    - **`strict`**: Adds geometric size thresholds for large display equations; **`off`**: disables cropping.
-2. **Exact content-fingerprint matching**: Locates the target block via normalized text and tag-stripped signatures; if no exact match is found, it skips replacement rather than blindly overwriting the first table or formula on the page. *(In v0.1, formula matching targets display `$$...$$` blocks.)*
+2. **Exact content-fingerprint matching**: Locates the target block via normalized text and tag-stripped signatures; if no exact match is found, it skips replacement rather than blindly overwriting the first table or formula on the page. *(Formula matching currently targets display `$$...$$` blocks.)*
 3. **Traceable write-back format**: Replaces the broken block with a high-res image crop plus an inline reason comment so both humans and downstream LLMs know to trust the image over draft text:
 
 ```markdown
@@ -130,7 +130,12 @@ Some layouts (such as block matrices with auxiliary guide lines added for clarit
 
 1. **Formal Processing (automated, open loop)**: Automatically detects document type and text-layer health, selects either the built-in presets or your profile iteratively tuned on your local library in Mode 3, runs Docling or MinerU, checks QA invariants, applies minimal fallback crops to confirmed broken blocks, and outputs in each engine's native structure (Markdown alongside images or archive packages) — with negligible extra overhead.
 2. **Pre-Run Spot-Check Gate (automated sampling + browser preview)**: Before parsing a long book, simply ask your agent to spot-check it (or run `sample`). The tool automatically selects the 4–6 riskiest pages by genre priority and font hazards, slices a mini-PDF, and opens a side-by-side HTML visual report directly in the default browser alongside a concise text summary.
-3. **Personalized Iteration (closed loop via any Agent Harness)**: Pair with **Claude Code, Antigravity, Pi**, or similar harnesses to iterate almost in one prompt — generate an editable local TOML profile, test on your own library, compare outputs, and refine thresholds and rules.
+3. **Personalized Iteration (closed-loop backbone + Agent Harness)**:
+   Pair with **Claude Code, Antigravity, Pi**, or similar harnesses to continuously tune presets and rules on your own library (with Docling and MinerU tracks kept strictly separate):
+   - **Non-repeating sampling**: remembers already-seen pages, shifts the scan window each round, and optionally reserves random exploration slots so later rounds actually inspect fresh pages;
+   - **Separate exploration and regression**: unseen pages test generalization while previously failing pages verify fixes without regressing; books converge after consecutive clean rounds with minimum coverage, or trip cleanly on max rounds / exhaustion / stagnation with a residual issue list;
+   - **Guided preset search**: prunes invalid choices during preflight, then steps methodically per engine (MinerU tier ladder; Docling symptom-directed single-variable toggles) with quality strictly ahead of speed;
+   - **Extensible taxonomy & governance**: add, **split, or merge** material types via parent-child inheritance (`extends`) in your local TOML; detect conflicting presets or rules within the same text layer to emit minimal split patches; combine a configurable soft generalization threshold with always-available on-demand audits.
 
 ![Workflow details diagram](docs/assets/workflow_detail.svg)
 
@@ -138,9 +143,9 @@ Some layouts (such as block matrices with auxiliary guide lines added for clarit
 
 ## Built to Be Maintained and Extended
 
-- **Ready out of the box, easy to customize**: Defaults favor **quality and stability** over raw speed. Generate an editable TOML profile in one command — no source edits and no persistent web UI required.
+- **Ready out of the box, easy to extend locally**: Defaults favor **quality and stability** over raw speed. Generate an editable TOML profile in one command to override thresholds, toggle rules, or add, split, and merge material types via `extends` inheritance — no source edits and no persistent web UI required.
 - **Natively friendly to AI Agents & automation**: Structured `--json` outputs across commands and self-contained MathML HTML reports plug cleanly into Antigravity, Claude Code, Pi, Cursor, or RAG ingestion pipelines.
-- **Automated rule generalization**: [PATCH_LEDGER.md](PATCH_LEDGER.md) tracks every rule by root-cause layer (font mapping, encoding, math/prose boundary, table grid, decoding loops). Whenever **3 or more** un-generalized patches accumulate (or a publisher/font-specific rule appears), patching pauses to generalize into reusable invariant checks with regression tests.
+- **Configurable and on-demand rule governance**: [PATCH_LEDGER.md](PATCH_LEDGER.md) and structured rule metadata (root-cause layer, inherited genre scope, lifecycle status) track every rule. By default, a soft reminder fires when un-generalized candidate rules reach `[governance].generalize_threshold = 3` (configurable; `0` disables automatic reminders), and you can run `evolve govern --now` at any time.
 - **Zero heavy model dependencies**: Probing, sampling, QA, and comparison require only `pypdf`, `pypdfium2`, `latex2mathml`, and `markdown-it-py`.
 
 ![Extensible design: material-type 3D cube and modular rule container bar](docs/assets/cube_containers.svg)
@@ -149,7 +154,7 @@ Some layouts (such as block matrices with auxiliary guide lines added for clarit
 
 ## Built-in Presets (Docling and MinerU Strictly Separated)
 
-`pdf-parse-guard` v0.1 **does not auto-route across engines**. Always pass `--engine docling` or `--engine mineru` to `probe` because their parameter spaces are completely different.
+`pdf-parse-guard` **does not auto-route across engines**. Always pass `--engine docling` or `--engine mineru` to `probe` because their parameter spaces are completely different.
 
 ### Docling Presets (`languages x layers x genres`)
 
@@ -182,14 +187,14 @@ Shared defaults: `format=zip`, `remote=false`, `export_md=true`, `export_middle_
 | `broken` | `ocr` | Bypasses missing `/ToUnicode` mappings |
 | `scan` | `ocr` | Pairs with scan tier escalations below |
 
-| Genre | Default Tier (`native`/`broken`) | Scan Tier (`scan`) | `disable_image_analysis` |
-| --- | --- | --- | --- |
-| `stem_textbook` | `standard` | `advanced` | `false` |
-| `eng_handbook` | `advanced` | `advanced` | `false` |
-| `code_book` | `basic` | `basic` | `false` |
-| `slides` | `standard` | `standard` | `false` |
-| `dictionary` | `flash` | `advanced` | `true` (native) / `false` (scan) |
-| `general` | `basic` | `standard` | `false` |
+| Genre | Default Tier (`native`) | Broken Tier (`broken`) | Scan Tier (`scan`) | `disable_image_analysis` |
+| --- | --- | --- | --- | --- |
+| `stem_textbook` | `standard` | `standard` | `advanced` | `false` |
+| `eng_handbook` | `advanced` | `advanced` | `advanced` | `false` |
+| `code_book` | `basic` | `basic` | `basic` | `false` |
+| `slides` | `standard` | `standard` | `standard` | `false` |
+| `dictionary` | `flash` | `standard` | `advanced` | `true` (`native`) / `false` (`broken`/`scan`) |
+| `general` | `basic` | `basic` | `standard` | `false` |
 
 ---
 
@@ -200,6 +205,7 @@ Shared defaults: `format=zip`, `remote=false`, `export_md=true`, `export_middle_
 In Claude Code, Antigravity, Pi, or Cursor, prompt directly:
 - **Spot-check a book**: `Run pdf-parse-guard probe and sample on path/to/book.pdf using --engine mineru (or docling), list the riskiest pages, and open the HTML comparison report.`
 - **Iterate on your library**: `Generate a local profile with pdf-parse-guard init, compare results on these sample books prioritizing formula and table fidelity, and suggest profile adjustments.`
+- **Run multi-round convergence & governance audits**: `Using the pdf-parse-guard iterate and evolve workflow for one chosen engine, run non-repeating sampling rounds with regression re-checks, check whether any material types need an extends split, and trigger an immediate rule governance audit.`
 - **Generalize a new silent error into a rule**: `Read CONTRIBUTING.md and PATCH_LEDGER.md, analyze the root-cause layer of this new parsing error, generalize it into a reusable rule without hardcoding book or publisher names, and add paired positive/negative tests.`
 
 ### Option B: Try the 3 Core Features First (no Docling or MinerU install required)
@@ -233,11 +239,30 @@ pdf-parse-guard probe path/to/book.pdf --engine mineru --config my_profile.toml
 # Automatically pick the 6 riskiest pages for spot-checking (optional mini-PDF)
 pdf-parse-guard sample path/to/book.pdf --max-pages 6 --export-pdf sample.pdf
 
-# Check parsed Markdown and open the side-by-side HTML report (--pdf and --json are optional; --json feeds directly into compare)
-pdf-parse-guard check path/to/parsed.md --pdf sample.pdf --engine mineru --lang en --html report.html --open --json > run_a_summary.json
+# Check parsed Markdown and open the side-by-side HTML report (--pdf, --json, and -o/--json-out are optional; UTF-8 JSON feeds directly into compare)
+pdf-parse-guard check path/to/parsed.md --pdf sample.pdf --engine mineru --lang en --html report.html --open -o run_a_summary.json
 
 # Compare two runs side by side
 pdf-parse-guard compare run_a_summary.json run_b_summary.json -o compare.md
+
+# --- v0.2 Adaptive Iteration & Evolution (Docling and MinerU strictly separated) ---
+# 1. Initialize a single-book state ledger (optional --tag key=value helps detect split axes)
+pdf-parse-guard iterate init path/to/book.pdf --engine mineru --state book_state.json
+
+# 2. Sample unseen pages (auto-excludes seen_pages, shifts window per round, optional random slots)
+pdf-parse-guard sample path/to/book.pdf --state book_state.json --export-pdf round.pdf -o round_sample.json
+
+# 3. Parse externally + run check (optional --page-no preserves source page number), then record
+pdf-parse-guard check path/to/parsed.md --pdf round.pdf --page-no 12 --engine mineru -o round_summary.json
+pdf-parse-guard iterate record --state book_state.json --sample round_sample.json --summary round_summary.json --mode explore --bank mineru_bank.json
+
+# 4. Get next guided parameter trial (--optimize-speed probes one faster step after 0 WARN)
+pdf-parse-guard iterate search --state book_state.json
+
+# 5. Cross-book evolution: sampling priority feedback, taxonomy split/merge, and on-demand governance
+pdf-parse-guard evolve priorities ./states/ --engine mineru --write-config my_profile.toml
+pdf-parse-guard evolve taxonomy ./states/ --engine mineru
+pdf-parse-guard evolve govern ./states/ --now
 
 # Optional: run engineering regression tests
 pytest -v
@@ -259,6 +284,7 @@ pytest -v
 
 - **Anonymized Docling `replace_broken_text_layer` A/B Report**: [benchmarks/experiments/docling_replace_broken_ab.md](benchmarks/experiments/docling_replace_broken_ab.md) (also confirms healthy native PDFs must stay on `do_ocr=False`, as `FULL_PAGE` was **48% slower** on the healthy control).
 - **Methodology & 52-sample Census**: [benchmarks/README.md](benchmarks/README.md) (strictly separates synthetic regression tests from real-world stats: `fallback_crop` `auto` flagged 27 true defects with **0 false-positive crops** on healthy large formulas).
+- **v0.2 Anonymized Multi-Round Validation**: 290-PDF preflight sweep (288/290 OK, ~30% broken text layers) plus separate MinerU and Docling multi-round runs validating unseen-round defect discovery, escalation + regression convergence, circuit-breaker tripping, and layer-aware taxonomy split detection; see [benchmarks/README.md](benchmarks/README.md) (distinct from the 64 synthetic `pytest` regression tests).
 - **EN / DE / ZH Open-License Demo Sources**: [benchmarks/public_demos/README.md](benchmarks/public_demos/README.md).
 
 ## Known Limitations & Downstream Defense Patch
@@ -266,7 +292,7 @@ pytest -v
 1. **Docling flattened inline math (detected, not auto-fixed)**: Operators such as `∫`, `∑`, `∏`, and `√` may remain as plain Unicode outside `$...$`. The `inline_math_flattened` rule emits a `WARN` for review, but does not rewrite LaTeX automatically. *(By contrast, displaced inline math pulled to paragraph end on legacy font pages was resolved in our A/B test when routing `layer=broken` to `OcrMode.FULL_PAGE`.)*
 2. **Subtle OCR confusions under `FULL_PAGE`**: Even after missing-`/ToUnicode` remaps are fixed, OCR can still confuse look-alike characters (e.g., subscript `0` vs letter `o`).
 3. **Heuristic genre/language detection**: Sample-based guesses are overridable via `--lang`, `--genre`, or your TOML profile.
-4. **No cross-engine auto-routing in v0.1**: Routing across both engines to combine their strengths is planned for a separate companion repository.
+4. **No cross-engine auto-routing**: Routing across both engines to combine their strengths is planned for a separate companion repository.
 
 ### Recommended Companion Patch (Downstream LLM / Study Skill Prompt)
 

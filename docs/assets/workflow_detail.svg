@@ -88,7 +88,7 @@
     <text x="634" y="308" text-anchor="middle" class="m" font-size="9.5" fill="#5B21B6">--engine mineru</text>
 
     <rect x="387" y="336" width="324" height="40" rx="8" fill="#F8FAFC" stroke="#CBD5E1" stroke-width="1.2"/>
-    <text x="549" y="361" text-anchor="middle" class="t" font-size="11.5" fill="#334155">Distinct parameter spaces · no auto-switching in v0.1</text>
+    <text x="549" y="361" text-anchor="middle" class="t" font-size="11.5" fill="#334155">Distinct parameter spaces · no cross-engine auto-switching</text>
   </g>
 
   <line x1="729" y1="229" x2="759" y2="229" stroke="#475569" stroke-width="2.2" marker-end="url(#arr)"/>
