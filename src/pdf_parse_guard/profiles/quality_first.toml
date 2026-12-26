@@ -2,7 +2,7 @@
 # Generate your own editable copy with:  pdf-parse-guard init -o my_profile.toml
 #
 # NOTE: Docling and MinerU presets are STRICTLY SEPARATED below.
-# pdf-parse-guard v0.1 does NOT auto-route across engines.
+# pdf-parse-guard does NOT auto-route across engines.
 
 name = "quality-first"
 description = "Quality- and stability-first defaults tuned on consumer hardware (non-speed-optimal baseline)."
@@ -26,6 +26,68 @@ code_book = ["code", "formula", "table", "figure", "text"]
 slides = ["slide", "formula", "figure", "table", "text"]
 dictionary = ["entry", "toc", "index", "text"]
 general = ["toc", "figure", "table", "text"]
+
+# ---------------------------------------------------------------------------
+# Extensible material taxonomy (supports add/split/merge via `extends`)
+# ---------------------------------------------------------------------------
+[genres.stem_textbook]
+description = "STEM, math, and engineering textbooks."
+filename_keywords = []
+sampling_priority = ["toc", "formula", "table", "figure", "exercise", "text"]
+
+[genres.eng_handbook]
+description = "Engineering handbooks, manuals, and datasheets."
+filename_keywords = ["handbook", "handbuch", "taschenbuch", "manual", "datasheet", "手册"]
+sampling_priority = ["toc", "table", "formula", "figure", "index", "text"]
+
+[genres.code_book]
+description = "Programming and algorithm books."
+filename_keywords = ["python", "rust", "java", "javascript", "programming", "algorithm", "编程", "算法"]
+sampling_priority = ["code", "formula", "table", "figure", "text"]
+
+[genres.slides]
+description = "Landscape lecture slides and decks."
+filename_keywords = ["slides", "slide", "deck", "课件"]
+prefer_landscape = true
+sampling_priority = ["slide", "formula", "figure", "table", "text"]
+
+[genres.dictionary]
+description = "Dictionaries, glossaries, and vocabulary books."
+filename_keywords = ["dictionary", "wörterbuch", "vocabulary", "词典"]
+sampling_priority = ["entry", "toc", "index", "text"]
+
+[genres.general]
+description = "General, humanities, economics, or uncategorized books."
+filename_keywords = []
+sampling_priority = ["toc", "figure", "table", "text"]
+
+# Example split child genre in your local TOML:
+# [genres.slides_de]
+# extends = "slides"
+# langs = ["de"]
+# description = "German lecture slides with different formula/layout profile."
+
+# ---------------------------------------------------------------------------
+# Single-book iteration convergence & circuit-breaker defaults
+# ---------------------------------------------------------------------------
+[iteration]
+batch_size = 6
+random_slots = 1
+consecutive_ok_rounds = 2
+max_error_warns = 0
+min_coverage_pages = 12
+min_coverage_ratio = 0.05
+max_rounds = 8
+stagnation_rounds = 2
+
+# ---------------------------------------------------------------------------
+# Rule & taxonomy governance defaults (soft reminder; always supports --now)
+# ---------------------------------------------------------------------------
+[governance]
+generalize_threshold = 3   # 0 disables automatic reminder; `evolve govern --now` always runs
+split_min_samples = 2
+fp_conflict_high = 0.5
+fp_conflict_low = 0.2
 
 # ---------------------------------------------------------------------------
 # Docling preset matrix (languages x layers x genres)
@@ -143,6 +205,11 @@ disable_image_analysis = true
 tier = "basic"
 disable_image_analysis = false
 
+# When layer == "broken", escalate tiers where validated for quality/stability:
+[mineru.broken_genres.dictionary]
+tier = "standard"
+disable_image_analysis = false
+
 # When layer == "scan", escalate tiers where validated for quality/stability:
 [mineru.scan_genres.stem_textbook]
 tier = "advanced"
@@ -172,6 +239,10 @@ disabled = []
 # Example overrides:
 # [rules.severity_overrides]
 # heading_letter_spacing = "info"
+# [rules.genre_disabled]
+# slides = ["inline_math_displaced"]
+# [rules.genre_enabled]
+# slides_de = ["inline_math_displaced"]
 # [rules.params.html_table_shape]
 # max_span = 50
 # [rules.params.single_col_table]

@@ -137,4 +137,4 @@ def _rule_html_table_shape(ctx: PageContext, params: dict[str, Any]) -> list[Fin
 
 
 def register_html_table_rules(registry: RuleRegistry) -> None:
-    registry.register(Rule("html_table_shape", "table", WARN, "Expand HTML <table> rowspan/colspan grids and detect overflows, mismatches, and single-column collapse.", _rule_html_table_shape))
+    registry.register(Rule("html_table_shape", "table", WARN, "Expand HTML <table> rowspan/colspan grids and detect overflows, mismatches, and single-column collapse.", _rule_html_table_shape, layer="table_grid"))

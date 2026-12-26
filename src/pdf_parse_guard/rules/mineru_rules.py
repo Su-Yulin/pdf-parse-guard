@@ -65,7 +65,7 @@ def _rule_dict_entry_conservation(ctx: PageContext, params: dict[str, Any]) -> l
 
 
 def register_mineru_rules(registry: RuleRegistry) -> None:
-    registry.register(Rule("math_split_mineru", "formula", WARN, "Detect split display equations (downgrades \\tag{} continuations to info).", _rule_math_split_mineru, engines=("mineru",)))
-    registry.register(Rule("middle_asset_integrity", "page", WARN, "Verify middle_json equation/table crop image paths exist.", _rule_middle_asset_integrity, engines=("mineru",)))
-    registry.register(Rule("split_numbers", "formula", INFO, "Flag space-separated digits inside math mode.", _rule_split_numbers, engines=("mineru",)))
-    registry.register(Rule("entry_loss", "prose", WARN, "Check dictionary dotted-headword conservation.", _rule_dict_entry_conservation, engines=("mineru",)))
+    registry.register(Rule("math_split_mineru", "formula", WARN, "Detect split display equations (downgrades \\tag{} continuations to info).", _rule_math_split_mineru, engines=("mineru",), layer="formula_prose"))
+    registry.register(Rule("middle_asset_integrity", "page", WARN, "Verify middle_json equation/table crop image paths exist.", _rule_middle_asset_integrity, engines=("mineru",), layer="asset_integrity"))
+    registry.register(Rule("split_numbers", "formula", INFO, "Flag space-separated digits inside math mode.", _rule_split_numbers, engines=("mineru",), layer="serialization"))
+    registry.register(Rule("entry_loss", "prose", WARN, "Check dictionary dotted-headword conservation.", _rule_dict_entry_conservation, engines=("mineru",), genres=("dictionary",), layer="layout_order"))

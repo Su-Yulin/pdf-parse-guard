@@ -45,5 +45,5 @@ def _rule_formula_not_decoded(ctx: PageContext, _params: dict[str, Any]) -> list
 
 
 def register_docling_rules(registry: RuleRegistry) -> None:
-    registry.register(Rule("docling_confidence", "meta", INFO, "Check Docling native page confidence scores.", _rule_docling_confidence, engines=("docling",)))
-    registry.register(Rule("formula_not_decoded", "formula", WARN, "Detect Docling formula-not-decoded placeholders.", _rule_formula_not_decoded, engines=("docling", "generic")))
+    registry.register(Rule("docling_confidence", "meta", INFO, "Check Docling native page confidence scores.", _rule_docling_confidence, engines=("docling",), layer="meta_confidence"))
+    registry.register(Rule("formula_not_decoded", "formula", WARN, "Detect Docling formula-not-decoded placeholders.", _rule_formula_not_decoded, engines=("docling", "generic"), layer="decoder_loop"))

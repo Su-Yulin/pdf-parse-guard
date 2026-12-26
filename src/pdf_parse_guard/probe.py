@@ -1,15 +1,17 @@
 """Fast PDF preflight probe: font health, text layer, language, genre, and engine routing."""
 from __future__ import annotations
 
+import random
 import re
 import unicodedata
 from pathlib import Path
-from typing import Any
+from typing import Any, Iterable
 
 import pypdfium2 as pdfium
 from pypdf import PdfReader
 
 from .config import GuardProfile, load_profile
+from .taxonomy import detect_genre_from_taxonomy, resolve_inherited_section
 
 # Generic proprietary/legacy math fonts commonly shipped without /ToUnicode CMaps.
 PROPRIETARY_MATH_FONT_RE = re.compile(
@@ -155,16 +157,9 @@ def detect_pdf_profile(
     else:
         lang = "en"
 
-    if any(k in name_low for k in ("dictionary", "wörterbuch", "vocabulary", "词典")):
-        genre = "dictionary"
-    elif any(k in name_low for k in ("handbook", "handbuch", "taschenbuch", "manual", "datasheet", "手册")):
-        genre = "eng_handbook"
-    elif landscape_cnt / max(1, len(sample_indices)) >= landscape_thresh or any(k in name_low for k in ("slides", "slide", "deck", "课件")):
-        genre = "slides"
-    elif any(k in name_low for k in ("python", "rust", "java", "javascript", "programming", "algorithm", "编程", "算法")):
-        genre = "code_book"
-    else:
-        genre = "stem_textbook"
+    is_landscape = (landscape_cnt / max(1, len(sample_indices))) >= landscape_thresh
+    gp_obj = profile or load_profile()
+    genre = detect_genre_from_taxonomy(name_low, lang, is_landscape, gp_obj.genres)
 
     return {
         "file": path.name,
@@ -194,7 +189,12 @@ def resolve_docling_preset(pdf_profile: dict[str, Any], guard_profile: GuardProf
 
     lang_cfg = (cfg.get("languages") or {}).get(lang) or (cfg.get("languages") or {}).get("en") or {}
     layer_cfg = (cfg.get("layers") or {}).get(layer) or (cfg.get("layers") or {}).get("native") or {}
-    genre_cfg = (cfg.get("genres") or {}).get(genre) or (cfg.get("genres") or {}).get("stem_textbook") or {}
+    genre_cfg = resolve_inherited_section(
+        cfg.get("genres") or {},
+        gp.genres,
+        genre,
+        fallback="stem_textbook",
+    )
 
     do_ocr = bool(layer_cfg.get("do_ocr", layer != "native"))
     ocr_mode = str(layer_cfg.get("ocr_mode", "full_page" if layer != "native" else "default"))
@@ -233,7 +233,7 @@ def resolve_docling_preset(pdf_profile: dict[str, Any], guard_profile: GuardProf
 
 
 def resolve_mineru_preset(pdf_profile: dict[str, Any], guard_profile: GuardProfile | None = None) -> dict[str, Any]:
-    """Resolve MinerU-only preset options (layers x genres, with scan overrides). No cross-engine routing."""
+    """Resolve MinerU-only preset options (layers x genres, with broken/scan overrides). No cross-engine routing."""
     gp = guard_profile or load_profile()
     cfg = gp.mineru
     common = cfg.get("common") or {}
@@ -242,11 +242,30 @@ def resolve_mineru_preset(pdf_profile: dict[str, Any], guard_profile: GuardProfi
     genre = str(pdf_profile.get("genre", "stem_textbook"))
 
     layer_cfg = (cfg.get("layers") or {}).get(layer) or {}
-    genre_cfg = (cfg.get("genres") or {}).get(genre) or {}
-    if layer == "scan":
-        scan_override = (cfg.get("scan_genres") or {}).get(genre)
+    genre_cfg = resolve_inherited_section(
+        cfg.get("genres") or {},
+        gp.genres,
+        genre,
+        fallback="stem_textbook",
+    )
+    if layer == "broken":
+        broken_override = resolve_inherited_section(
+            cfg.get("broken_genres") or {},
+            gp.genres,
+            genre,
+            fallback="",
+        )
+        if broken_override:
+            genre_cfg = {**genre_cfg, **broken_override}
+    elif layer == "scan":
+        scan_override = resolve_inherited_section(
+            cfg.get("scan_genres") or {},
+            gp.genres,
+            genre,
+            fallback="",
+        )
         if scan_override:
-            genre_cfg = scan_override
+            genre_cfg = {**genre_cfg, **scan_override}
 
     tier = str(genre_cfg.get("tier", "standard"))
     ocr_mode = str(layer_cfg.get("ocr_mode", "ocr" if layer in ("scan", "broken") else "txt"))
@@ -259,7 +278,7 @@ def resolve_mineru_preset(pdf_profile: dict[str, Any], guard_profile: GuardProfi
     elif genre == "dictionary" and layer == "native":
         note = "Healthy native dictionary runs cleanly and much faster on flash tier with image analysis disabled."
     elif genre == "dictionary":
-        note = "Scanned/broken dictionary escalates to advanced + ocr to avoid single-column collapse."
+        note = f"{layer.capitalize()} dictionary escalates to {tier} + ocr to avoid single-column collapse and inline math defects."
     elif layer == "scan" and genre in ("stem_textbook", "general"):
         note = f"Scanned {genre} escalates tier to {tier} with ocr_mode=ocr."
     elif layer == "broken":
@@ -347,13 +366,19 @@ def pick_sample_pages(
     profile: GuardProfile | None = None,
     limit: int = 6,
     genre_override: str | None = None,
+    exclude_pages: Iterable[int] | None = None,
+    round_num: int = 1,
+    random_slots: int = 0,
+    seed: int | None = None,
 ) -> list[dict[str, Any]]:
-    """Select the riskiest & most representative 1-based pages for human spot-checking.
+    """Select the riskiest & most representative 1-based pages for spot-checking.
 
-    Zero heavy model deps:
-      1. Prioritize pages with font hazards (missing /ToUnicode math fonts, Type3, high PUA).
-      2. Fill remaining slots following [sampling.genre_priority] for the detected/specified genre.
-      3. Backfill with span coverage if fewer than `limit` pages matched.
+    Supports stateful multi-round sampling with zero heavy model deps:
+      1. Strictly excludes any page in `exclude_pages` (seen set).
+      2. Shifts the evenly-spaced candidate window deterministically when `round_num >= 2`.
+      3. Prioritizes font-hazard pages, then [sampling.genre_priority] (inherited across taxonomy).
+      4. Optionally reserves deterministic `random_slots` from unseen pages for exploration.
+      5. Backfills with span coverage if fewer than `limit` pages matched.
     """
     gp = profile or load_profile()
     probe_cfg = gp.probe
@@ -361,37 +386,76 @@ def pick_sample_pages(
     pua_thresh = float(probe_cfg.get("pua_ratio_threshold", 0.001))
     max_hazards = int(sample_cfg.get("max_font_hazard_pages", 2))
     scan_samples = int(sample_cfg.get("scan_samples", 40))
-    priority_map = sample_cfg.get("genre_priority") or _DEFAULT_GENRE_PRIORITY
 
     path = Path(pdf_path).expanduser().resolve()
     pdf_profile = detect_pdf_profile(path, profile=gp)
     genre = genre_override or str(pdf_profile.get("genre", "stem_textbook"))
-    priorities = list(priority_map.get(genre) or _DEFAULT_GENRE_PRIORITY.get(genre) or ["toc", "text"])
+    priorities = gp.sampling_priority_for(genre) or list(_DEFAULT_GENRE_PRIORITY.get(genre) or ["toc", "text"])
+    r_num = max(1, int(round_num))
 
     doc = pdfium.PdfDocument(str(path))
     reader = PdfReader(str(path))
     try:
         total = len(doc)
-        if total <= limit:
-            return [{"page_no": i + 1, "reasons": ["short_document_all_pages"]} for i in range(total)]
+        excluded = {int(p) for p in (exclude_pages or ()) if 1 <= int(p) <= total}
+        remaining = [p for p in range(1, total + 1) if p not in excluded]
+        if not remaining or limit <= 0:
+            return []
+        if len(remaining) <= limit:
+            tag = "short_document_all_pages" if not excluded else "remaining_unseen_pages"
+            src = "short_document" if not excluded else "remaining_unseen"
+            return [
+                {"page_no": pno, "reasons": [tag], "primary_category": "all", "source": src}
+                for pno in remaining
+            ]
 
         selected: dict[int, list[str]] = {}
+        selected_meta: dict[int, tuple[str, str]] = {}
 
-        def _add(page_no: int, reason: str) -> None:
+        def _add(page_no: int, reason: str, primary_category: str, source: str, *, cap: int = limit) -> None:
+            if page_no in excluded:
+                return
             if page_no in selected:
                 if reason not in selected[page_no]:
                     selected[page_no].append(reason)
-            elif len(selected) < limit:
+            elif len(selected) < cap:
                 selected[page_no] = [reason]
+                selected_meta[page_no] = (primary_category, source)
 
-        # Collect candidate page signals across early TOC pages + evenly spaced book scan
+        # Build candidate pool (0-based indices), excluding already-seen pages.
         step = max(1, total // max(1, scan_samples))
-        cand_indices = sorted(set(list(range(0, min(15, total))) + list(range(0, total, step))))
+        if r_num == 1 and not excluded:
+            cand_indices = sorted(set(list(range(0, min(15, total))) + list(range(0, total, step))))
+        else:
+            if r_num > 1 and step > 1:
+                base_shift = max(1, (step * 3) // 7)
+                offset = ((r_num - 1) * base_shift) % step
+                if offset == 0:
+                    offset = 1
+            else:
+                offset = 0
+            shifted_raw = list(range(offset, total, step))
+            if r_num == 1:
+                shifted_raw = list(range(0, min(15, total))) + shifted_raw
+            cand_set = {idx for idx in shifted_raw if (idx + 1) not in excluded}
+            target_cand = min(scan_samples, len(remaining))
+            if len(cand_set) < target_cand:
+                rem_indices = [p - 1 for p in remaining if (p - 1) not in cand_set]
+                need = target_cand - len(cand_set)
+                fill_step = max(1, len(rem_indices) // max(1, need))
+                for idx in rem_indices[::fill_step]:
+                    cand_set.add(idx)
+                    if len(cand_set) >= target_cand:
+                        break
+            cand_indices = sorted(cand_set)
+
         font_hazard_pages: list[tuple[float, int, list[str]]] = []
         page_cache: dict[int, tuple[str, bool]] = {}
 
         for idx in cand_indices:
             page_no = idx + 1
+            if page_no in excluded:
+                continue
             fs, _ = probe_pdf_page_meta(reader, idx)
             reasons: list[str] = []
             risk = 0.0
@@ -416,35 +480,69 @@ def pick_sample_pages(
                 t = ""
             page_cache[page_no] = (t, is_land)
 
+        # Reserve optional random exploration quota from unseen pages.
+        r_quota = max(0, int(random_slots))
+        if limit == 1:
+            r_quota = min(r_quota, 1)
+        else:
+            r_quota = min(r_quota, max(0, limit - 1))
+        risk_cap = limit - r_quota
+
         # 1. Put top font-hazard pages first (highest silent-error risk across all genres)
         for _, pno, rs in sorted(font_hazard_pages, key=lambda x: (-x[0], x[1]))[:max_hazards]:
+            if len(selected) >= risk_cap:
+                break
             for r in rs:
-                _add(pno, r)
+                _add(pno, r, "font_hazard", "font_hazard", cap=risk_cap)
 
-        # 2. Fill remaining slots by genre priority order
+        # 2. Fill remaining risk slots by genre priority order
         for cat in priorities:
-            if len(selected) >= limit:
+            if len(selected) >= risk_cap:
                 break
             best_pno = None
             best_score = 0.0
             for pno, (txt, is_land) in page_cache.items():
-                if pno in selected:
+                if pno in selected or pno in excluded:
                     continue
                 sc = _score_page_for_category(cat, txt, pno, total, is_land)
                 if sc > best_score:
                     best_score = sc
                     best_pno = pno
             if best_pno is not None:
-                _add(best_pno, f"genre_priority:{genre}:{cat}")
+                _add(best_pno, f"genre_priority:{genre}:{cat}", cat, "genre_priority", cap=risk_cap)
 
-        # 3. Backfill with balanced span coverage if still under limit
+        # 3. Backfill risk slots with balanced span coverage if still under risk_cap
+        if len(selected) < risk_cap:
+            for pno in auto_pick_pages(doc, limit=limit, exclude_pages=excluded | set(selected)):
+                if len(selected) >= risk_cap:
+                    break
+                _add(pno, "span_coverage", "span", "span_coverage", cap=risk_cap)
+
+        # 4. Deterministic random exploration slots from unseen, unselected pages
+        if len(selected) < limit and r_quota > 0:
+            rng_seed = seed if seed is not None else (r_num * 1009 + total)
+            rng = random.Random(rng_seed)
+            unselected = [p for p in remaining if p not in selected]
+            rng.shuffle(unselected)
+            for pno in unselected[: (limit - len(selected))]:
+                _add(pno, f"random_explore:r{r_num}", "random", "random_explore", cap=limit)
+
+        # 5. Final span backfill if still under limit (e.g. if random pool was empty)
         if len(selected) < limit:
-            for pno in auto_pick_pages(doc, limit=limit):
+            for pno in auto_pick_pages(doc, limit=limit, exclude_pages=excluded | set(selected)):
                 if len(selected) >= limit:
                     break
-                _add(pno, "span_coverage")
+                _add(pno, "span_coverage", "span", "span_coverage", cap=limit)
 
-        return [{"page_no": pno, "reasons": selected[pno]} for pno in sorted(selected)]
+        return [
+            {
+                "page_no": pno,
+                "reasons": selected[pno],
+                "primary_category": selected_meta[pno][0],
+                "source": selected_meta[pno][1],
+            }
+            for pno in sorted(selected)
+        ]
     finally:
         doc.close()
 
@@ -465,33 +563,45 @@ def export_sample_pdf(pdf_path: str | Path, page_nos: list[int], out_pdf: str | 
     return dst
 
 
-def auto_pick_pages(pdf_doc: pdfium.PdfDocument, limit: int = 6) -> list[int]:
+def auto_pick_pages(
+    pdf_doc: pdfium.PdfDocument,
+    limit: int = 6,
+    exclude_pages: Iterable[int] | None = None,
+) -> list[int]:
     """Select representative 1-based page numbers covering TOC, early, dense math/table, and late pages."""
     total = len(pdf_doc)
-    if total <= limit:
-        return list(range(1, total + 1))
+    excluded = {int(p) for p in (exclude_pages or ()) if 1 <= int(p) <= total}
+    remaining = [p for p in range(1, total + 1) if p not in excluded]
+    if not remaining or limit <= 0:
+        return []
+    if len(remaining) <= limit:
+        return remaining
 
     picked: list[int] = []
     for i in range(1, min(15, total)):
+        pno = i + 1
+        if pno in excluded:
+            continue
         try:
             t = pdf_doc[i].get_textpage().get_text_range() or ""
         except Exception:
             t = ""
         if re.search(r"(?i)(contents|inhalt|table of contents|目录)", t[:400]) or t.count("...") >= 3:
-            picked.append(i + 1)
+            picked.append(pno)
             break
     if not picked:
-        picked.append(min(3, total))
+        fb = min(3, total)
+        picked.append(fb if fb not in excluded else remaining[0])
 
     for frac in (0.12, 0.28, 0.48, 0.68, 0.85):
         if len(picked) >= limit:
             break
         base = max(1, min(total, int(total * frac)))
-        best = base
+        best = None
         best_score = -1
         for offset in range(-3, 4):
             cand = base + offset
-            if cand < 1 or cand > total or cand in picked:
+            if cand < 1 or cand > total or cand in picked or cand in excluded:
                 continue
             try:
                 t = pdf_doc[cand - 1].get_textpage().get_text_range() or ""
@@ -501,8 +611,18 @@ def auto_pick_pages(pdf_doc: pdfium.PdfDocument, limit: int = 6) -> list[int]:
             if score > best_score:
                 best_score = score
                 best = cand
-        if best not in picked:
+        if best is not None and best not in picked:
             picked.append(best)
+
+    # Top up evenly from remaining unseen pages if anchors were mostly excluded.
+    if len(picked) < limit:
+        leftover = [p for p in remaining if p not in picked]
+        need = limit - len(picked)
+        step = max(1, len(leftover) // max(1, need))
+        for p in leftover[::step]:
+            picked.append(p)
+            if len(picked) >= limit:
+                break
 
     return sorted(picked[:limit])
 

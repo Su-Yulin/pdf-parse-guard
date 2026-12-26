@@ -73,5 +73,5 @@ def _rule_single_col_table(ctx: PageContext, params: dict[str, Any]) -> list[Fin
 
 
 def register_markdown_table_rules(registry: RuleRegistry) -> None:
-    registry.register(Rule("table_shape", "table", WARN, "Check Markdown pipe-table column consistency and empty headers.", _rule_table_shape))
-    registry.register(Rule("single_col_table", "table", WARN, "Detect long prose collapsed into single-column Markdown tables.", _rule_single_col_table))
+    registry.register(Rule("table_shape", "table", WARN, "Check Markdown pipe-table column consistency and empty headers.", _rule_table_shape, layer="table_grid"))
+    registry.register(Rule("single_col_table", "table", WARN, "Detect long prose collapsed into single-column Markdown tables.", _rule_single_col_table, layer="table_grid"))

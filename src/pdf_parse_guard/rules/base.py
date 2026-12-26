@@ -58,10 +58,13 @@ class Rule:
     description: str
     fn: RuleFn
     engines: tuple[str, ...] = ("generic", "docling", "mineru")
+    genres: tuple[str, ...] = ()
+    layer: str = "general"
+    status: str = "active"  # candidate | active | deprecated
 
 
 class RuleRegistry:
-    """Ordered, extensible registry allowing enable/disable and parameter overrides."""
+    """Ordered, extensible registry allowing enable/disable, genre scoping, and parameter overrides."""
 
     def __init__(self) -> None:
         self._rules: dict[str, Rule] = {}
@@ -74,6 +77,30 @@ class RuleRegistry:
     def list_rules(self) -> list[Rule]:
         return list(self._rules.values())
 
+    def filter_rules(
+        self,
+        *,
+        engine: str | None = None,
+        genre: str | None = None,
+        profile: GuardProfile | None = None,
+        layer: str | None = None,
+        status: str | None = None,
+    ) -> list[Rule]:
+        """Filter registered rules by engine, inherited genre scope, root-cause layer, or lifecycle status."""
+        lineage = set(profile.genre_lineage(genre)) if (genre and profile is not None) else ({genre} if genre else set())
+        out: list[Rule] = []
+        for rule in self._rules.values():
+            if engine and engine != "all" and engine not in rule.engines:
+                continue
+            if layer and rule.layer != layer:
+                continue
+            if status and rule.status != status:
+                continue
+            if genre and rule.genres and not (set(rule.genres) & lineage):
+                continue
+            out.append(rule)
+        return out
+
     def evaluate(
         self,
         ctx: PageContext,
@@ -84,15 +111,22 @@ class RuleRegistry:
     ) -> list[Finding]:
         blocked = set(disabled or ())
         sev_overrides: dict[str, str] = {}
+        lineage: set[str] = {ctx.genre} if ctx.genre else set()
         if profile is not None:
-            blocked |= profile.disabled_rules
+            blocked |= profile.disabled_rules_for_genre(ctx.genre)
             sev_overrides = profile.severity_overrides
+            if ctx.genre:
+                lineage = set(profile.genre_lineage(ctx.genre))
 
         findings: list[Finding] = []
         for rule in self._rules.values():
+            if rule.status == "deprecated":
+                continue
             if rule.rule_id in blocked:
                 continue
             if engine != "all" and engine not in rule.engines:
+                continue
+            if rule.genres and not (set(rule.genres) & lineage):
                 continue
             params = profile.rule_params(rule.rule_id) if profile is not None else {}
             hits = rule.fn(ctx, params)
