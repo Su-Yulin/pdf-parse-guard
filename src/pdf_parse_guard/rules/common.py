@@ -16,12 +16,15 @@ _HEADING_LETTER_SPACE_RE = re.compile(
 _INTERTEXT_RE = re.compile(r"\\intertext\s*\{")
 _MATH_SPACED_PROSE_RE = re.compile(r"(?<![A-Za-z\\])(?:[a-z]\s+){4,}[a-z](?![A-Za-z])")
 _INLINE_SLOT_GAP_RE = re.compile(
-    r"\b(?:with|of|for|to|from)\s+[.,;:)]"
+    r"\b(?:with|of|for|to|from)\s+(?:(?!\.{2,})[.,;:)])"
     r"|\b(?:where|let)\s+(?:and|or|is|are|=)\b"
     r"|\b(?:if|then|when|with)\s+(?:is|are)\b"
     r"|\b(?:and|or)\s+(?:is|are)\b(?!\s+(?:not|also|often|still|always|never)\b)(?=\s+[a-z])"
 )
 _UNICODE_MATH_PROSE_RE = re.compile(r"[∫∑∏√∂∇]")
+# Mask lookalike '∫' used in place of IPA 'ʃ' inside slash-delimited pronunciations
+# (e.g. /'bla:nt∫/ or /,ka:(r)t 'bla:nt∫/) without touching real math prose.
+_IPA_PHONETIC_SLASH_RE = re.compile(r"/(?!\s)[^/\n=+<>^_\\0-9]{1,36}(?<!\s)/")
 _MOJIBAKE_RE = re.compile(r"Ã[¤¶¼Ÿ]|â€[“”œ™]|ï¿½|ÃŸ|Ã¤|Ã¶|Ã¼")
 _UMLAUT_GAP_RE = re.compile(r"\b[A-Za-zÄÖÜ]{2,}\s+[äöüß][a-zäöüß]{2,}\b")
 _COMMON_DE_ENDINGS = (
@@ -220,6 +223,7 @@ def _rule_heading_letter_spacing(ctx: PageContext, _params: dict[str, Any]) -> l
 
 def _rule_inline_math_flattened(ctx: PageContext, _params: dict[str, Any]) -> list[Finding]:
     prose = prose_scope(ctx.parsed_md)
+    prose = _IPA_PHONETIC_SLASH_RE.sub(lambda m: m.group(0).replace("∫", " "), prose)
     hits = _UNICODE_MATH_PROSE_RE.findall(prose)
     if not hits:
         return []

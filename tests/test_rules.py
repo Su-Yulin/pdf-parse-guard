@@ -105,3 +105,84 @@ def test_severity_override_via_profile() -> None:
     prof = GuardProfile(raw={"rules": {"severity_overrides": {"runaway": "info"}}})
     ctx = PageContext(pdf_text="ok", parsed_text="ok", parsed_md="$$" + ("\\\\ " * 25) + "$$")
     assert "runaway" in _ids(_eval(ctx, profile=prof), "info")
+
+
+def test_inline_math_flattened_ignores_ipa_slash_integral_but_flags_real_math() -> None:
+    # Negative: IPA phonetic transcription using lookalike '∫'
+    ipa_ctx = PageContext(
+        pdf_text="ok",
+        parsed_text="ok",
+        parsed_md="carte blanche /,ka:(r)t 'bla:nt∫/ 72\nsheep /∫i:p/ 10",
+    )
+    assert "inline_math_flattened" not in _ids(_eval(ipa_ctx))
+
+    # Positive: real integral operator in prose (including surrounded by spaced slashes)
+    math_ctx = PageContext(
+        pdf_text="ok",
+        parsed_text="ok",
+        parsed_md="We compute ∫ f(x) dx over the interval.",
+    )
+    assert "inline_math_flattened" in _ids(_eval(math_ctx))
+
+    spaced_slash_ctx = PageContext(
+        pdf_text="ok",
+        parsed_text="ok",
+        parsed_md="a / ∫ f(x) dx / b",
+    )
+    assert "inline_math_flattened" in _ids(_eval(spaced_slash_ctx))
+
+
+def test_inline_math_displaced_ignores_fill_in_blank_ellipses_but_flags_real_gaps() -> None:
+    # Negative: fill-in-the-blank ellipses in exercises
+    blank_ctx = PageContext(
+        pdf_text="ok",
+        parsed_text="ok",
+        parsed_md="1. Complete the phrase with ....\n2. Compare A to ...... tables.",
+    )
+    assert "inline_math_displaced" not in _ids(_eval(blank_ctx))
+
+    # Positive: genuine grammar slot gaps before single punctuation
+    gap_ctx = PageContext(
+        pdf_text="ok",
+        parsed_text="ok",
+        parsed_md="This holds for , and converges with .",
+    )
+    assert "inline_math_displaced" in _ids(_eval(gap_ctx))
+
+
+def test_default_profile_disables_inline_math_and_umlaut_rules_for_dictionary() -> None:
+    from pdf_parse_guard.config import load_profile
+
+    prof = load_profile()
+    ctx = PageContext(
+        pdf_text="ok",
+        parsed_text="ok",
+        lang_profile="multi",
+        genre="dictionary",
+        parsed_md="We compute ∫ f(x) dx for , and converges with . local örtlich",
+    )
+    ids = _ids(_eval(ctx, profile=prof))
+    assert "inline_math_flattened" not in ids
+    assert "inline_math_displaced" not in ids
+    assert "umlaut_gap" not in ids
+
+    # Child genre inherits disablement unless re-enabled
+    child_prof = GuardProfile(
+        raw={
+            **prof.raw,
+            "genres": {**prof.raw["genres"], "math_dict": {"extends": "dictionary"}},
+            "rules": {
+                **prof.raw["rules"],
+                "genre_enabled": {"math_dict": ["inline_math_flattened"]},
+            },
+        }
+    )
+    child_ctx = PageContext(
+        pdf_text="ok",
+        parsed_text="ok",
+        genre="math_dict",
+        parsed_md="We compute ∫ f(x) dx for , and converges with .",
+    )
+    child_ids = _ids(_eval(child_ctx, profile=child_prof))
+    assert "inline_math_flattened" in child_ids
+    assert "inline_math_displaced" not in child_ids

@@ -78,10 +78,8 @@ def test_detect_genre_matches_child_before_builtin_default() -> None:
 
 def test_rule_genre_inheritance_and_override(tmp_path: Path) -> None:
     cfg = tmp_path / "rules.toml"
-    write_profile_template(cfg)
     cfg.write_text(
-        cfg.read_text(encoding="utf-8")
-        + """
+        """
 [genres.dictionary_de]
 extends = "dictionary"
 

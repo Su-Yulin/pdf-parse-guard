@@ -261,13 +261,15 @@ strict_combo_width_ratio = 0.40
 
 [rules]
 disabled = []
+
+[rules.genre_disabled]
+dictionary = ["inline_math_flattened", "inline_math_displaced", "umlaut_gap"]
+
 # Example overrides:
 # [rules.severity_overrides]
 # heading_letter_spacing = "info"
-# [rules.genre_disabled]
-# slides = ["inline_math_displaced"]
 # [rules.genre_enabled]
-# slides_de = ["inline_math_displaced"]
+# math_dictionary = ["inline_math_flattened", "inline_math_displaced"]
 # [rules.params.html_table_shape]
 # max_span = 50
 # [rules.params.single_col_table]
