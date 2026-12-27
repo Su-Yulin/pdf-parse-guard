@@ -1,4 +1,4 @@
-# Adaptive Iteration & Cross-Book Evolution (`v0.2.2`)
+# Adaptive Iteration & Cross-Book Evolution (`v0.2.3`)
 
 Use this reference when tuning presets and rules across multiple rounds or multiple books. Always keep **Docling** and **MinerU** tracks strictly separate (separate `--engine`, state directories, and `*_bank.json` files).
 
@@ -108,6 +108,7 @@ pdf-parse-guard evolve govern ./states/ --ledger local_ledger.json --config my_p
 
 - By default, a soft reminder triggers when candidate rules reach `[governance].generalize_threshold = 3` (configurable in TOML; set `0` to disable automatic reminders).
 - Pass `--now` to run the consolidation and rule-conflict audit immediately regardless of the threshold.
+- **v0.2.3+ high-FP audit**: Also flags universally noisy `active` rules (`high_fp_rules` / `[HIGH_FP]` when `hits >= 3` and `fp_rate >= fp_conflict_high`), advising to stop piling blacklist patches and rewrite as a structural invariant or PDF ground-truth check (or downgrade/deprecate).
 
 ---
 
@@ -122,6 +123,9 @@ pdf-parse-guard rules --layer unicode --config my_profile.toml
 
 When adding or adjusting rules (per `PATCH_LEDGER.md`):
 - **Never hardcode book titles, publisher names, or local file paths** in core code or shared presets.
+- **No blacklist whack-a-mole (`v0.2.3+`)**: If a heuristic rule needs a *second* word/suffix/adverb/unit exception patch, stop patching and rewrite it as a structural invariant, PDF ground-truth verification, or scoped `[rules.genre_disabled]` override (otherwise downgrade or deprecate it).
+- **Offline re-audit gate (`v0.2.3+`)**: Synthetic `pytest` tests alone are not enough—after changing any rule, re-run it offline against saved real outputs to confirm false positives dropped without losing real defects.
 - Generalize recurring fixes into root-cause invariant checks (conservation, Unicode properties, HTML/MathML parsability) with paired positive (failing) and negative (healthy) regression tests.
-- **v0.2 MinerU preset note**: `broken` text layers have dedicated `[mineru.broken_genres]` overrides—for example, broken-layer `dictionary` escalates to `standard`/`ocr` with `disable_image_analysis = false` (whereas healthy native `dictionary` stays on `flash`/`txt`).
+- **v0.2 MinerU preset note**: `broken` text layers have dedicated `[mineru.broken_genres]` overrides—broken-layer `dictionary` escalates to `standard`/`ocr` (`disable_image_analysis = false`; healthy native `dictionary` stays on `flash`/`txt`), and in `v0.2.3+` broken-layer `code_book` also escalates to `standard`/`ocr` (`disable_image_analysis = false`; native stays on `basic`/`txt`).
 - **v0.2.2 dictionary rule defaults**: `dictionary` disables `inline_math_flattened`, `inline_math_displaced`, and `umlaut_gap` by default via `[rules.genre_disabled]` (re-enable for math dictionaries via `[rules.genre_enabled]`), and `inline_math_flattened` masks IPA slash pronunciations such as `/...∫.../`.
+- **v0.2.3 rule & QA refinements**: `umlaut_gap` dropped suffix whitelists in favor of isolated single-umlaut detection and PDF ground-truth word checks; `empty_page` skips visually blank source PDF pages (requires `--pdf`); `inline_math_displaced` removed the noisy `and/or + is/are` heuristic; `html_table_shape` exempts grouped `colspan >= 2` headers above populated rows.

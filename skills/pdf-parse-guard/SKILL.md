@@ -1,7 +1,7 @@
 ---
 name: pdf-parse-guard
 description: Catch silent PDF parsing errors in Docling and MinerU before and after converting textbooks, handbooks, slides, or dictionaries to Markdown for LLMs and RAG. Use when a user wants to probe PDF font health, get engine-specific presets, spot-check risky pages, QA-check or compare Docling/MinerU Markdown outputs, apply minimal fallback image crops to broken blocks, or run v0.2 multi-round adaptive iteration and cross-book profile evolution. Do NOT use for ordinary "read or summarize this PDF" requests unrelated to Docling/MinerU parsing quality.
-version: 0.2.2
+version: 0.2.3
 license: MIT
 compatibility: Python 3.10+ (pypdf, pypdfium2, latex2mathml, markdown-it-py; optional Pillow for fallback_crop). Core probe, sample, check, compare, rules, iterate, and evolve workflows require no Docling/MinerU or heavy model dependencies.
 metadata:
@@ -79,7 +79,7 @@ Parse `sample.pdf` externally with Docling or MinerU, then run QA checks and wri
 pdf-parse-guard check path/to/parsed.md --pdf sample.pdf --engine mineru --lang en --html report.html --open -o run_a_summary.json
 ```
 
-- Omit `--pdf` for standalone Markdown QA, and omit `--open` in headless environments.
+- Omit `--pdf` for standalone Markdown QA, and omit `--open` in headless environments. Passing `--pdf` also enables source ground-truth checks (e.g., German `umlaut_gap` split-word verification and visually blank-page exemption for `empty_page`).
 - Prefer `-o` / `--json-out` over shell `>` redirection so JSON summaries stay UTF-8 on Windows PowerShell.
 
 Compare two or more summaries side by side:
