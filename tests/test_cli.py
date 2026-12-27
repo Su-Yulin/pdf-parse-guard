@@ -242,14 +242,14 @@ def test_iterate_record_and_status_print_progress_and_deferred_bank(
     )
     out_r1 = capsys.readouterr().out
     assert "status=CONTINUE" in out_r1
-    assert "progress: coverage=1/2 pages | clean_streak=1/2 rounds | explore_rounds=1/8" in out_r1
+    assert "progress: coverage=1/2 pages | clean_streak=1/2 rounds | explore_rounds=1/6" in out_r1
     assert "bank: deferred" in out_r1
     assert not bank_path.exists()
 
     # Status command in zh
     assert main(["iterate", "status", "--state", str(state_path), "--ui-lang", "zh"]) == 0
     out_stat = capsys.readouterr().out
-    assert "进度: 覆盖 1/2 页 | 连续达标 1/2 轮 | 探索轮次 1/8" in out_stat
+    assert "进度: 覆盖 1/2 页 | 连续达标 1/2 轮 | 探索轮次 1/6" in out_stat
 
     # Round 2 (zh): CONVERGED, bank updated
     assert (
@@ -273,7 +273,7 @@ def test_iterate_record_and_status_print_progress_and_deferred_bank(
     )
     out_r2 = capsys.readouterr().out
     assert "status=CONVERGED" in out_r2
-    assert "进度: 覆盖 2/2 页 | 连续达标 2/2 轮 | 探索轮次 2/8" in out_r2
+    assert "进度: 覆盖 2/2 页 | 连续达标 2/2 轮 | 探索轮次 2/6" in out_r2
     assert "回归库: 已更新" in out_r2
     assert bank_path.is_file()
 

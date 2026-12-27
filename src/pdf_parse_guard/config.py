@@ -68,7 +68,29 @@ class GuardProfile:
 
     @property
     def iteration(self) -> dict[str, Any]:
-        return dict(self.raw.get("iteration") or {})
+        return self.resolve_iteration()
+
+    def resolve_iteration(self, mode: str | None = None) -> dict[str, Any]:
+        """Resolve [iteration] defaults using mode preset (`light` | `balanced` | `thorough`).
+
+        Any flat key placed directly under [iteration] overrides the selected mode.
+        """
+        raw_iter = self.raw.get("iteration") or {}
+        modes = raw_iter.get("modes") if isinstance(raw_iter.get("modes"), dict) else {}
+        chosen = str(mode if mode is not None else raw_iter.get("mode", "balanced")).strip().lower()
+        if modes:
+            if chosen not in modes:
+                valid = ", ".join(sorted(str(k) for k in modes))
+                raise ValueError(f"Unknown iteration mode '{chosen}'; expected one of: {valid}.")
+            resolved = dict(modes[chosen])
+        else:
+            resolved = {}
+        for k, v in raw_iter.items():
+            if k in ("mode", "modes") or isinstance(v, dict):
+                continue
+            resolved[k] = deepcopy(v)
+        resolved["mode"] = chosen
+        return resolved
 
     @property
     def governance(self) -> dict[str, Any]:

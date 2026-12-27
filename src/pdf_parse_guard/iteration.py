@@ -55,6 +55,7 @@ def init_book_state(
     *,
     engine: str,
     profile: GuardProfile | None = None,
+    mode: str | None = None,
     lang: str | None = None,
     layer: str | None = None,
     genre: str | None = None,
@@ -78,7 +79,7 @@ def init_book_state(
     else:
         preset = resolve_mineru_preset(prof, gp)
 
-    it_cfg = gp.iteration
+    it_cfg = gp.resolve_iteration(mode=mode)
     state: dict[str, Any] = {
         "schema_version": SCHEMA_VERSION,
         "created_at": _utc_now_iso(),
@@ -92,6 +93,7 @@ def init_book_state(
         "tags": {str(k): str(v) for k, v in (tags or {}).items()},
         "active_preset": preset,
         "config_snapshot": {
+            "mode": str(it_cfg.get("mode", "balanced")),
             "batch_size": int(it_cfg.get("batch_size", 6)),
             "random_slots": int(it_cfg.get("random_slots", 1)),
             "consecutive_ok_rounds": int(it_cfg.get("consecutive_ok_rounds", 2)),

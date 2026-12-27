@@ -447,6 +447,7 @@ def _cmd_iterate_init(args: argparse.Namespace) -> int:
         args.pdf,
         engine=args.engine,
         profile=gp,
+        mode=args.mode,
         lang=args.lang,
         layer=args.layer,
         genre=args.genre,
@@ -457,7 +458,10 @@ def _cmd_iterate_init(args: argparse.Namespace) -> int:
         print(json.dumps(state, indent=2, ensure_ascii=False))
         return 0
     print(f"Initialized iteration state: {Path(args.state).expanduser().resolve()}")
-    print(f"  book={state['book_id']} ({state['total_pages']}pp) | engine={state['engine']} | {state['lang']}/{state['layer']}/{state['genre']}")
+    print(
+        f"  book={state['book_id']} ({state['total_pages']}pp) | engine={state['engine']} | "
+        f"{state['lang']}/{state['layer']}/{state['genre']} | mode={state['config_snapshot'].get('mode', 'balanced')}"
+    )
     print(f"  active_preset={state['active_preset'].get('label')}")
     return 0
 
@@ -680,6 +684,7 @@ def build_parser() -> argparse.ArgumentParser:
     pi_init.add_argument("--engine", choices=["docling", "mineru"], required=True)
     pi_init.add_argument("--state", required=True, help="Output state JSON path.")
     pi_init.add_argument("--config", help="Optional TOML profile override.")
+    pi_init.add_argument("--mode", choices=["light", "balanced", "thorough"], default=None, help="Iteration threshold preset (light | balanced | thorough).")
     pi_init.add_argument("--lang", choices=["en", "de", "zh", "multi"])
     pi_init.add_argument("--layer", choices=["native", "broken", "scan"])
     pi_init.add_argument("--genre", help="Override detected genre.")

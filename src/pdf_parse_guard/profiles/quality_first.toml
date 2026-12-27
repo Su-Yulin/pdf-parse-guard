@@ -68,17 +68,42 @@ sampling_priority = ["toc", "figure", "table", "text"]
 # description = "German lecture slides with different formula/layout profile."
 
 # ---------------------------------------------------------------------------
-# Single-book iteration convergence & circuit-breaker defaults
+# Single-book iteration convergence & circuit-breaker presets
+# Select with `mode = "light" | "balanced" | "thorough"` or CLI `--mode`.
+# Any flat key placed directly under [iteration] overrides the chosen mode.
 # ---------------------------------------------------------------------------
 [iteration]
-batch_size = 6
+mode = "balanced"
+
+[iteration.modes.light]
+batch_size = 4
+random_slots = 1
+consecutive_ok_rounds = 2
+max_error_warns = 0
+min_coverage_pages = 8
+min_coverage_ratio = 0.03
+max_rounds = 5
+stagnation_rounds = 2
+
+[iteration.modes.balanced]
+batch_size = 4
 random_slots = 1
 consecutive_ok_rounds = 2
 max_error_warns = 0
 min_coverage_pages = 12
 min_coverage_ratio = 0.05
-max_rounds = 8
+max_rounds = 6
 stagnation_rounds = 2
+
+[iteration.modes.thorough]
+batch_size = 6
+random_slots = 2
+consecutive_ok_rounds = 3
+max_error_warns = 0
+min_coverage_pages = 20
+min_coverage_ratio = 0.08
+max_rounds = 10
+stagnation_rounds = 3
 
 # ---------------------------------------------------------------------------
 # Rule & taxonomy governance defaults (soft reminder; always supports --now)

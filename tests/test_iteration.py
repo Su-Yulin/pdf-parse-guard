@@ -7,6 +7,8 @@ from pathlib import Path
 import pytest
 from pypdf import PdfWriter
 
+from pdf_parse_guard.cli import main as cli_main
+from pdf_parse_guard.config import load_profile
 from pdf_parse_guard.iteration import init_book_state, load_json_file, record_round
 
 
@@ -143,3 +145,56 @@ def test_batch_collapsed_summary_updates_category_stats(tmp_path: Path) -> None:
     assert st["seen_pages"] == [5, 12]
     assert st["category_stats"]["formula"] == {"sampled": 1, "warn_hits": 1}
     assert st["category_stats"]["table"] == {"sampled": 1, "warn_hits": 1}
+
+
+def test_iteration_modes_presets_override_and_invalid(tmp_path: Path) -> None:
+    pdf = _make_pdf(tmp_path / "modes.pdf", pages=100)
+
+    st_bal = init_book_state(pdf, engine="mineru")
+    assert st_bal["config_snapshot"]["mode"] == "balanced"
+    assert st_bal["config_snapshot"]["batch_size"] == 4
+    assert st_bal["config_snapshot"]["consecutive_ok_rounds"] == 2
+    assert st_bal["config_snapshot"]["min_coverage_pages"] == 12
+    assert st_bal["config_snapshot"]["max_rounds"] == 6
+
+    st_light = init_book_state(pdf, engine="mineru", mode="light")
+    assert st_light["config_snapshot"]["mode"] == "light"
+    assert st_light["config_snapshot"]["batch_size"] == 4
+    assert st_light["config_snapshot"]["consecutive_ok_rounds"] == 2
+    assert st_light["config_snapshot"]["min_coverage_pages"] == 8
+    assert st_light["config_snapshot"]["max_rounds"] == 5
+    # Light requires K=2 clean rounds (never signs off in 1 round)
+    record_round(st_light, [_summary(1), _summary(2), _summary(3), _summary(4)], mode="explore")
+    assert st_light["status"] == "CONTINUE"
+    record_round(st_light, [_summary(5), _summary(6), _summary(7), _summary(8)], mode="explore")
+    assert st_light["status"] == "CONVERGED"
+
+    st_thorough = init_book_state(pdf, engine="docling", mode="thorough")
+    assert st_thorough["config_snapshot"]["mode"] == "thorough"
+    assert st_thorough["config_snapshot"]["batch_size"] == 6
+    assert st_thorough["config_snapshot"]["random_slots"] == 2
+    assert st_thorough["config_snapshot"]["consecutive_ok_rounds"] == 3
+    assert st_thorough["config_snapshot"]["min_coverage_pages"] == 20
+    assert st_thorough["config_snapshot"]["min_coverage_ratio"] == 0.08
+    assert st_thorough["config_snapshot"]["max_rounds"] == 10
+    assert st_thorough["config_snapshot"]["stagnation_rounds"] == 3
+
+    # User TOML flat override wins on top of mode
+    cfg = tmp_path / "override.toml"
+    cfg.write_text('[iteration]\nmode = "light"\nmax_rounds = 4\n', encoding="utf-8")
+    gp = load_profile(cfg)
+    assert gp.iteration["mode"] == "light"
+    assert gp.iteration["consecutive_ok_rounds"] == 2
+    assert gp.iteration["max_rounds"] == 4
+
+    # Removed 'fast' and unknown modes are rejected
+    with pytest.raises(ValueError, match="Unknown iteration mode"):
+        init_book_state(pdf, engine="mineru", mode="fast")
+
+    # CLI --mode wiring
+    state_out = tmp_path / "light_state.json"
+    rc = cli_main(["iterate", "init", str(pdf), "--engine", "docling", "--mode", "light", "--state", str(state_out)])
+    assert rc == 0
+    saved = load_json_file(state_out)
+    assert saved["config_snapshot"]["mode"] == "light"
+    assert saved["config_snapshot"]["max_rounds"] == 5
