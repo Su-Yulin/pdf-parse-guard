@@ -319,6 +319,34 @@ def _extract_pdf_context(pdf_path: Path, max_pages: int = 12) -> tuple[str, bool
     return "\n".join(texts), is_landscape
 
 
+def _is_pdf_blank(pdf_path: Path, max_dark_ratio: float = 0.001) -> bool:
+    """Return True if all pages in `pdf_path` are visually blank at low-res grayscale."""
+    import pypdfium2 as pdfium
+
+    doc = pdfium.PdfDocument(str(pdf_path))
+    try:
+        if len(doc) == 0:
+            return False
+        for i in range(len(doc)):
+            bm = doc[i].render(scale=0.15, grayscale=True)
+            buf = memoryview(bm.buffer)
+            w, h, stride = bm.width, bm.height, bm.stride
+            total = w * h
+            if total <= 0:
+                continue
+            dark = 0
+            for y in range(h):
+                row = buf[y * stride : y * stride + w]
+                dark += sum(1 for b in row if b < 200)
+            if (dark / total) >= max_dark_ratio:
+                return False
+        return True
+    except Exception:
+        return False
+    finally:
+        doc.close()
+
+
 def _cmd_check(args: argparse.Namespace) -> int:
     gp = load_profile(args.config)
     _validate_genre_arg(args.genre, gp)
@@ -337,6 +365,7 @@ def _cmd_check(args: argparse.Namespace) -> int:
         pdf_text, is_landscape = _extract_pdf_context(pdf_p)
 
     md_text = md_path.read_text(encoding="utf-8")
+    source_is_blank = bool(has_pdf and pdf_p and not md_text.strip() and _is_pdf_blank(pdf_p))
     pno = int(args.page_no)
     ctx = PageContext(
         page_no=pno,
@@ -347,6 +376,7 @@ def _cmd_check(args: argparse.Namespace) -> int:
         has_pdf=has_pdf,
         pdf_text=pdf_text,
         is_landscape=is_landscape,
+        source_is_blank=source_is_blank,
         parsed_md=md_text,
         parsed_text=md_text,
     )

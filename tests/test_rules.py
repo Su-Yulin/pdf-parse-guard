@@ -177,11 +177,15 @@ def test_inline_math_flattened_ignores_ipa_slash_integral_but_flags_real_math() 
 
 
 def test_inline_math_displaced_ignores_fill_in_blank_ellipses_but_flags_real_gaps() -> None:
-    # Negative: fill-in-the-blank ellipses in exercises
+    # Negative: fill-in-the-blank ellipses and normal English "and is ..." clauses
     blank_ctx = PageContext(
         pdf_text="ok",
         parsed_text="ok",
-        parsed_md="1. Complete the phrase with ....\n2. Compare A to ...... tables.",
+        parsed_md=(
+            "1. Complete the phrase with ....\n"
+            "2. Compare A to ...... tables.\n"
+            "This function is called CDF and is hence useful, and is called everywhere."
+        ),
     )
     assert "inline_math_displaced" not in _ids(_eval(blank_ctx))
 
@@ -192,6 +196,32 @@ def test_inline_math_displaced_ignores_fill_in_blank_ellipses_but_flags_real_gap
         parsed_md="This holds for , and converges with .",
     )
     assert "inline_math_displaced" in _ids(_eval(gap_ctx))
+
+
+def test_empty_page_skips_verified_blank_source_pdf() -> None:
+    blank_src = PageContext(has_pdf=True, source_is_blank=True, parsed_md="", parsed_text="")
+    assert "empty_page" not in _ids(_eval(blank_src))
+
+    failed_parse = PageContext(has_pdf=True, source_is_blank=False, parsed_md="", parsed_text="")
+    assert "empty_page" in _ids(_eval(failed_parse), "warn")
+
+
+def test_html_table_grouped_colspan_header_not_flagged_as_empty_header() -> None:
+    grouped = (
+        "<table>"
+        "<tr><td colspan='3'></td><td colspan='2'>Indexes</td></tr>"
+        "<tr><td>Obs</td><td>129</td><td>df</td><td>g</td><td>1.22</td></tr>"
+        "</table>"
+    )
+    assert "html_table_shape" not in _ids(_eval(PageContext(pdf_text="ok", parsed_text="ok", parsed_md=grouped)))
+
+    plain_empty = (
+        "<table>"
+        "<tr><td>A</td><td></td><td></td></tr>"
+        "<tr><td>1</td><td>2</td><td>3</td></tr>"
+        "</table>"
+    )
+    assert "html_table_shape" in _ids(_eval(PageContext(pdf_text="ok", parsed_text="ok", parsed_md=plain_empty)), "warn")
 
 
 def test_default_profile_disables_inline_math_and_umlaut_rules_for_dictionary() -> None:

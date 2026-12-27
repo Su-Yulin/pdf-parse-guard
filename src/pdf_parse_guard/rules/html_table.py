@@ -22,6 +22,7 @@ class HtmlTableGridParser(HTMLParser):
         self.data_rows: list[list[str]] = []
         self.col_count_per_row: list[int] = []
         self.span_overflow = 0
+        self.first_row_has_colspan = False
         self._in_row = False
         self._in_cell = False
         self._cell_rowspan = 1
@@ -60,6 +61,8 @@ class HtmlTableGridParser(HTMLParser):
                 self.span_overflow += 1
                 self._cell_rowspan = min(self._cell_rowspan, self.max_span)
                 self._cell_colspan = min(self._cell_colspan, self.max_span)
+            if self._cell_colspan >= 2 and not self.rows:
+                self.first_row_has_colspan = True
             self._row_is_header.append(t == "th")
 
     def handle_data(self, data: str) -> None:
@@ -130,8 +133,15 @@ def _rule_html_table_shape(ctx: PageContext, params: dict[str, Any]) -> list[Fin
                     )
         if parser.rows:
             head = parser.header_rows[0] if parser.header_rows else parser.rows[0]
+            # Grouped multi-row table headers often leave leading colspan cells blank above
+            # a populated second header/data row (e.g. statistical summary tables).
+            is_grouped_header = (
+                parser.first_row_has_colspan
+                and len(parser.rows) >= 2
+                and sum(1 for c in parser.rows[1] if c) / max(1, len(parser.rows[1])) >= 0.5
+            )
             tail = head[1:] if len(head) >= 3 else head
-            if len(head) >= 3 and sum(1 for c in tail if not c) / max(1, len(tail)) >= 0.5:
+            if not is_grouped_header and len(head) >= 3 and sum(1 for c in tail if not c) / max(1, len(tail)) >= 0.5:
                 findings.append(Finding("html_table_shape", "HTML table mostly empty header", WARN, "More than half of header cells are empty."))
     return findings
 

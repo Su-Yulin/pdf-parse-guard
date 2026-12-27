@@ -28,6 +28,7 @@ class PageContext:
     table_images_missing: int = 0
     math_fallback: int = 0
     is_landscape: bool = False
+    source_is_blank: bool = False
     confidence: dict[str, Any] = field(default_factory=dict)
     font_stats: dict[str, Any] = field(default_factory=dict)
     annot_stats: dict[str, int] = field(default_factory=dict)

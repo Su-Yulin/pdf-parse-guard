@@ -19,7 +19,6 @@ _INLINE_SLOT_GAP_RE = re.compile(
     r"\b(?:with|of|for|to|from)\s+(?:(?!\.{2,})[.,;:)])"
     r"|\b(?:where|let)\s+(?:and|or|is|are|=)\b"
     r"|\b(?:if|then|when|with)\s+(?:is|are)\b"
-    r"|\b(?:and|or)\s+(?:is|are)\b(?!\s+(?:not|also|often|still|always|never)\b)(?=\s+[a-z])"
 )
 _UNICODE_MATH_PROSE_RE = re.compile(r"[∫∑∏√∂∇]")
 # Mask lookalike '∫' used in place of IPA 'ʃ' inside slash-delimited pronunciations
@@ -366,7 +365,7 @@ def _rule_slide_sparse(ctx: PageContext, _params: dict[str, Any]) -> list[Findin
 
 
 def _rule_empty_page(ctx: PageContext, _params: dict[str, Any]) -> list[Finding]:
-    if ctx.parsed_text.strip() or ctx.images_ok or ctx.is_landscape:
+    if ctx.parsed_text.strip() or ctx.images_ok or ctx.is_landscape or ctx.source_is_blank:
         return []
     return [Finding("empty_page", "Empty parsed page", WARN, "Page contains neither extracted text nor images.")]
 
