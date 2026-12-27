@@ -83,6 +83,50 @@ def test_umlaut_gap_does_not_flag_single_letter_math_var() -> None:
     assert "umlaut_gap" not in _ids(_eval(ctx))
 
 
+def test_umlaut_gap_structural_and_pdf_ground_truth() -> None:
+    # Negative: normal German phrases never trigger even without word whitelists
+    normal_md = "Druck ändert sich; sind ähnlich; 16 kW übertragen; zu überprüfen; vom übertragenen."
+    ctx_pdf = PageContext(
+        lang_profile="de",
+        has_pdf=True,
+        pdf_text=normal_md,
+        parsed_text=normal_md,
+        parsed_md=normal_md,
+    )
+    assert "umlaut_gap" not in _ids(_eval(ctx_pdf))
+
+    ctx_no_pdf = PageContext(
+        lang_profile="de",
+        has_pdf=False,
+        pdf_text="",
+        parsed_text=normal_md,
+        parsed_md=normal_md,
+    )
+    assert "umlaut_gap" not in _ids(_eval(ctx_no_pdf))
+
+    # Positive 1: split word verified against unspaced original PDF text
+    broken_md = "Die Kr äfte wirken auf den Balken."
+    ctx_verified = PageContext(
+        lang_profile="de",
+        has_pdf=True,
+        pdf_text="Die Kräfte wirken auf den Balken.",
+        parsed_text=broken_md,
+        parsed_md=broken_md,
+    )
+    assert "umlaut_gap" in _ids(_eval(ctx_verified), "warn")
+
+    # Positive 2: isolated single umlaut character caught even without PDF
+    iso_md = "Die Kr ä fte wirken auf den Balken."
+    ctx_iso = PageContext(
+        lang_profile="de",
+        has_pdf=False,
+        pdf_text="",
+        parsed_text=iso_md,
+        parsed_md=iso_md,
+    )
+    assert "umlaut_gap" in _ids(_eval(ctx_iso), "warn")
+
+
 def test_inline_math_displaced_masked_prose_no_false_positive() -> None:
     ok_md = "Then $x$ in $S$ and $y$ is not zero, or $z$ is positive."
     ctx = PageContext(pdf_text="ok", parsed_text=ok_md, parsed_md=ok_md)

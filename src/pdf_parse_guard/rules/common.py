@@ -27,10 +27,7 @@ _UNICODE_MATH_PROSE_RE = re.compile(r"[∫∑∏√∂∇]")
 _IPA_PHONETIC_SLASH_RE = re.compile(r"/(?!\s)[^/\n=+<>^_\\0-9]{1,36}(?<!\s)/")
 _MOJIBAKE_RE = re.compile(r"Ã[¤¶¼Ÿ]|â€[“”œ™]|ï¿½|ÃŸ|Ã¤|Ã¶|Ã¼")
 _UMLAUT_GAP_RE = re.compile(r"\b[A-Za-zÄÖÜ]{2,}\s+[äöüß][a-zäöüß]{2,}\b")
-_COMMON_DE_ENDINGS = (
-    "ung", "heit", "keit", "ion", "isch", "lich", "bar", "sam",
-    "en", "er", "es", "em", "e", "n", "s", "t", "r", "ch", "te",
-)
+_ISOLATED_UMLAUT_RE = re.compile(r"\b[A-Za-zÄÖÜäöüß]+\s+[äöüßÄÖÜ]\s+[A-Za-zÄÖÜäöüß]+\b")
 _HYPHEN_BREAK_RE = re.compile(r"\b[A-Za-zÄÖÜäöüß]{3,}-\s+[a-zäöüß]{2,}\b")
 _SOFT_HYPHEN_RE = re.compile(r"\u00ad")
 _SPACED_LETTERS_RE = re.compile(r"(?<![A-Za-zÄÖÜäöüß])[a-zäöüß] [a-zäöüß] [a-zäöüß](?![A-Za-zÄÖÜäöüß])")
@@ -239,17 +236,39 @@ def _rule_inline_math_flattened(ctx: PageContext, _params: dict[str, Any]) -> li
 
 
 def _rule_de_umlaut_gap(ctx: PageContext, _params: dict[str, Any]) -> list[Finding]:
+    """Detect broken German umlauts structurally without brittle word/suffix whitelists.
+
+    1. Isolated single umlaut token (e.g. ``Kr ä fte``, ``f ü r``) works with or without PDF.
+    2. Split ``left right`` pairs are only flagged when ``left+right`` truly appears as one
+       unspaced word in ``ctx.pdf_text`` (and ``left right`` does not).
+    """
     if ctx.lang_profile not in ("de", "multi"):
         return []
+    prose = prose_scope_masked(ctx.parsed_md)
     seen: list[str] = []
-    for m in _UMLAUT_GAP_RE.finditer(prose_scope_masked(ctx.parsed_md)):
-        if m.group(0).split()[0].lower().endswith(_COMMON_DE_ENDINGS):
-            continue
-        if m.group(0) not in seen:
-            seen.append(m.group(0))
+
+    for m in _ISOLATED_UMLAUT_RE.finditer(prose):
+        val = m.group(0)
+        if val not in seen:
+            seen.append(val)
+
+    pdf_text = ctx.pdf_text if ctx.has_pdf else ""
+    if pdf_text:
+        for m in _UMLAUT_GAP_RE.finditer(prose):
+            val = m.group(0)
+            if val in seen:
+                continue
+            left, right = val.split()
+            joined = left + right
+            if (
+                re.search(rf"\b{re.escape(joined)}\b", pdf_text)
+                and not re.search(rf"\b{re.escape(left)}\s+{re.escape(right)}\b", pdf_text)
+            ):
+                seen.append(val)
+
     if not seen:
         return []
-    return [Finding("umlaut_gap", "Possible German umlaut break", WARN, f"{len(seen)} unexpected space(s) before umlaut/ß.", seen[:3])]
+    return [Finding("umlaut_gap", "Possible German umlaut break", WARN, f"{len(seen)} verified umlaut break(s).", seen[:3])]
 
 
 def _rule_hyphen_break(ctx: PageContext, _params: dict[str, Any]) -> list[Finding]:
