@@ -457,10 +457,13 @@ def analyze_governance(
     threshold_hit = threshold > 0 and (max_group >= threshold or total_candidates >= threshold)
     triggered = bool(force_now or threshold_hit)
 
-    # Cross-book conflict & stale rule analysis
+    # Cross-book conflict, universal high-FP audit, and stale rule analysis
     conflicting_rules: list[dict[str, Any]] = []
+    high_fp_rules: list[dict[str, Any]] = []
     hit_totals: dict[str, int] = defaultdict(int)
+    fp_totals: dict[str, int] = defaultdict(int)
     per_rule_rates: dict[str, list[tuple[str, str, float]]] = defaultdict(list)
+    min_high_fp_hits = int(gov.get("high_fp_min_hits", 3))
     converged_books = 0
 
     for st in states or []:
@@ -470,6 +473,7 @@ def analyze_governance(
             hits = int(rs.get("hits", 0))
             fps = int(rs.get("false_positives", 0))
             hit_totals[str(rid)] += hits
+            fp_totals[str(rid)] += fps
             if hits > 0:
                 per_rule_rates[str(rid)].append((str(st.get("book_id", "")), str(st.get("genre", "")), fps / hits))
 
@@ -485,6 +489,22 @@ def analyze_governance(
                     "recommendation": f"Consider narrowing '{rid}' scope by genre or adding a [rules.genre_disabled] override on high-FP child genres.",
                 }
             )
+        total_h = hit_totals[rid]
+        total_fp = fp_totals[rid]
+        if total_h >= min_high_fp_hits and (total_fp / total_h) >= fp_high:
+            high_fp_rules.append(
+                {
+                    "rule_id": rid,
+                    "hits": total_h,
+                    "false_positives": total_fp,
+                    "fp_rate": round(total_fp / total_h, 3),
+                    "recommendation": (
+                        f"Stop adding word/suffix blacklist patches to '{rid}'. Rewrite it as a structural "
+                        "invariant or PDF ground-truth check, or downgrade/deprecate it."
+                    ),
+                }
+            )
+    high_fp_rules.sort(key=lambda item: (-item["fp_rate"], -item["hits"], item["rule_id"]))
 
     stale_rules: list[str] = []
     if converged_books >= 5:
@@ -497,6 +517,10 @@ def analyze_governance(
         advisories.append(
             f"Soft threshold reached (candidates={total_candidates}, threshold={threshold}): pause adding one-off patches and generalize."
         )
+    if high_fp_rules:
+        advisories.append(
+            f"{len(high_fp_rules)} rule(s) show universally high FP rate (hits>={min_high_fp_hits}, fp_rate>={fp_high}): rewrite invariant instead of piling blacklist patches."
+        )
     if conflicting_rules:
         advisories.append(f"{len(conflicting_rules)} rule(s) show high FP/TP conflict across books; consider splitting genre scope.")
     if not advisories:
@@ -508,6 +532,7 @@ def analyze_governance(
         "generalize_threshold": threshold,
         "candidate_count": total_candidates,
         "candidate_groups": dict(by_group),
+        "high_fp_rules": high_fp_rules,
         "conflicting_rules": conflicting_rules,
         "stale_rules": stale_rules,
         "advisory_actions": advisories,

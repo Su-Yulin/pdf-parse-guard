@@ -632,6 +632,8 @@ def _cmd_evolve_govern(args: argparse.Namespace) -> int:
     )
     for adv in res["advisory_actions"]:
         print(f"  - {adv}")
+    for hf in res.get("high_fp_rules") or []:
+        print(f"  [HIGH_FP] {hf['rule_id']}: {hf['false_positives']}/{hf['hits']} ({hf['fp_rate']:.0%}) -> {hf['recommendation']}")
     for cf in res["conflicting_rules"]:
         print(f"  [CONFLICT] {cf['rule_id']}: low_fp={cf['low_fp_books']} high_fp={cf['high_fp_books']}")
     return 0

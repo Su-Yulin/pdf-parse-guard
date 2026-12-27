@@ -302,3 +302,54 @@ def test_governance_soft_threshold_and_on_demand_now(tmp_path: Path) -> None:
     res_thr = analyze_governance(reg, gp, local_ledger_path=ledger, force_now=False)
     assert res_thr["consolidation_triggered"] is True
     assert res_thr["trigger_mode"] == "soft_threshold"
+
+
+def test_governance_flags_universally_high_fp_active_rules() -> None:
+    reg = RuleRegistry()
+    reg.register(
+        Rule(
+            "noisy_rule",
+            "prose",
+            "warn",
+            "Active noisy rule",
+            lambda c, p: [],
+            layer="ocr",
+            status="active",
+        )
+    )
+    gp = load_profile()
+    states = [
+        {
+            "schema_version": 2,
+            "book_id": "b1",
+            "engine": "mineru",
+            "genre": "stem_textbook",
+            "status": "TRIPPED",
+            "rule_stats": {
+                "noisy_rule": {"hits": 2, "false_positives": 2},
+                "clean_rule": {"hits": 4, "false_positives": 0},
+                "tiny_rule": {"hits": 2, "false_positives": 2},
+            },
+        },
+        {
+            "schema_version": 2,
+            "book_id": "b2",
+            "engine": "docling",
+            "genre": "stem_textbook",
+            "status": "TRIPPED",
+            "rule_stats": {
+                "noisy_rule": {"hits": 2, "false_positives": 1},
+            },
+        },
+    ]
+    res = analyze_governance(reg, gp, states=states, force_now=False)
+    # noisy_rule has 3/4 = 75% FP (>= 3 hits, >= 0.5 FP) across books with no low-FP conflict
+    assert res["conflicting_rules"] == []
+    assert len(res["high_fp_rules"]) == 1
+    item = res["high_fp_rules"][0]
+    assert item["rule_id"] == "noisy_rule"
+    assert item["hits"] == 4
+    assert item["false_positives"] == 3
+    assert item["fp_rate"] == 0.75
+    assert any("Stop adding word/suffix blacklist patches" in item["recommendation"] for _ in [0])
+    assert any("universally high FP rate" in msg for msg in res["advisory_actions"])
