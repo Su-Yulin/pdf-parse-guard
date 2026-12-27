@@ -1,7 +1,7 @@
 ---
 name: pdf-parse-guard
 description: Catch silent PDF parsing errors in Docling and MinerU before and after converting textbooks, handbooks, slides, or dictionaries to Markdown for LLMs and RAG. Use when a user wants to probe PDF font health, get engine-specific presets, spot-check risky pages, QA-check or compare Docling/MinerU Markdown outputs, apply minimal fallback image crops to broken blocks, or run v0.2 multi-round adaptive iteration and cross-book profile evolution. Do NOT use for ordinary "read or summarize this PDF" requests unrelated to Docling/MinerU parsing quality.
-version: 0.2.3
+version: 0.2.2
 license: MIT
 compatibility: Python 3.10+ (pypdf, pypdfium2, latex2mathml, markdown-it-py; optional Pillow for fallback_crop). Core probe, sample, check, compare, rules, iterate, and evolve workflows require no Docling/MinerU or heavy model dependencies.
 metadata:

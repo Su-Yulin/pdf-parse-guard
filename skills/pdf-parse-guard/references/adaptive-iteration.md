@@ -1,4 +1,4 @@
-# Adaptive Iteration & Cross-Book Evolution (`v0.2.3`)
+# Adaptive Iteration & Cross-Book Evolution (`v0.2.2`)
 
 Use this reference when tuning presets and rules across multiple rounds or multiple books. Always keep **Docling** and **MinerU** tracks strictly separate (separate `--engine`, state directories, and `*_bank.json` files).
 
@@ -124,4 +124,4 @@ When adding or adjusting rules (per `PATCH_LEDGER.md`):
 - **Never hardcode book titles, publisher names, or local file paths** in core code or shared presets.
 - Generalize recurring fixes into root-cause invariant checks (conservation, Unicode properties, HTML/MathML parsability) with paired positive (failing) and negative (healthy) regression tests.
 - **v0.2 MinerU preset note**: `broken` text layers have dedicated `[mineru.broken_genres]` overrides—for example, broken-layer `dictionary` escalates to `standard`/`ocr` with `disable_image_analysis = false` (whereas healthy native `dictionary` stays on `flash`/`txt`).
-- **v0.2.3 dictionary rule defaults**: `dictionary` disables `inline_math_flattened`, `inline_math_displaced`, and `umlaut_gap` by default via `[rules.genre_disabled]` (re-enable for math dictionaries via `[rules.genre_enabled]`), and `inline_math_flattened` masks IPA slash pronunciations such as `/...∫.../`.
+- **v0.2.2 dictionary rule defaults**: `dictionary` disables `inline_math_flattened`, `inline_math_displaced`, and `umlaut_gap` by default via `[rules.genre_disabled]` (re-enable for math dictionaries via `[rules.genre_enabled]`), and `inline_math_flattened` masks IPA slash pronunciations such as `/...∫.../`.
