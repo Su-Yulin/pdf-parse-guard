@@ -290,8 +290,8 @@ pdf-parse-guard check path/to/parsed.md --pdf sample.pdf --engine mineru --lang 
 pdf-parse-guard compare run_a_summary.json run_b_summary.json -o compare.md
 
 # --- v0.2 Adaptive Iteration & Evolution (Docling and MinerU strictly separated) ---
-# 1. Initialize a single-book state ledger (optional --tag key=value helps detect split axes)
-pdf-parse-guard iterate init path/to/book.pdf --engine mineru --state book_state.json
+# 1. Initialize a single-book state ledger (optional --mode light | balanced | thorough, default balanced; --tag helps detect split axes)
+pdf-parse-guard iterate init path/to/book.pdf --engine mineru --mode balanced --state book_state.json
 
 # 2. Sample unseen pages (auto-excludes seen_pages, shifts window per round, optional random slots)
 pdf-parse-guard sample path/to/book.pdf --state book_state.json --export-pdf round.pdf -o round_sample.json
@@ -311,6 +311,16 @@ pdf-parse-guard evolve govern ./states/ --now
 # Optional: run engineering regression tests
 pytest -v
 ```
+
+#### Iteration Threshold Modes (`iterate init --mode`)
+
+| Mode | `batch_size` | `K` (clean rounds) | Min coverage (pages / ratio) | `max_rounds` | `stagnation_rounds` | Use case |
+| --- | :---: | :---: | :---: | :---: | :---: | --- |
+| `light` | `4` | `2` | `8` / `3%` | `5` | `2` | Light spot-check (still requires 2 clean rounds to avoid lucky single-round sign-off) |
+| `balanced` (default) | `4` | `2` | `12` / `5%` | `6` | `2` | Everyday balance (smaller batches across more rounds for safer per-round runtimes) |
+| `thorough` | `6` | `3` | `20` / `8%` | `10` | `3` | Strict sign-off for core textbooks and dense layouts |
+
+> Any flat key placed directly under `[iteration]` in your custom TOML (for example `max_rounds = 4`) overrides the selected mode's default.
 
 ## Relevant Upstream Issues
 

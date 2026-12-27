@@ -308,8 +308,8 @@ pdf-parse-guard check path/to/parsed.md --pdf sample.pdf --engine mineru --lang 
 pdf-parse-guard compare run_a_summary.json run_b_summary.json -o compare.md
 
 # --- v0.2 自适应迭代与演化工作流（Docling / MinerU 各自独立记账）---
-# 1. 初始化单书迭代账本（支持 --tag source=xxx 方便后续自动发现分裂信号）
-pdf-parse-guard iterate init path/to/book.pdf --engine mineru --state book_state.json
+# 1. 初始化单书迭代账本（可选 --mode light | balanced | thorough，默认 balanced；--tag 方便后续发现分裂信号）
+pdf-parse-guard iterate init path/to/book.pdf --engine mineru --mode balanced --state book_state.json
 
 # 2. 有记忆抽样（自动排除已测页、随轮次错开窗口、预留随机探索名额）
 pdf-parse-guard sample path/to/book.pdf --state book_state.json --export-pdf round.pdf -o round_sample.json
@@ -329,6 +329,16 @@ pdf-parse-guard evolve govern ./states/ --now
 # 可选：运行工程回归测试（只验证规则逻辑没写坏，不等同于真实准确率评测）
 pytest -v
 ```
+
+#### 单书迭代档位（`iterate init --mode`）
+
+| 档位 | `batch_size` | `K`（连续干净轮数） | 最小覆盖（页数 / 比例） | `max_rounds` | `stagnation_rounds` | 适用场景 |
+| --- | :---: | :---: | :---: | :---: | :---: | --- |
+| `light` | `4` | `2` | `8` / `3%` | `5` | `2` | 轻量复核（仍要求连续 2 轮干净，避免单轮误判过关） |
+| `balanced`（默认） | `4` | `2` | `12` / `5%` | `6` | `2` | 日常平衡（小批多轮，兼顾覆盖率与单轮稳定性） |
+| `thorough` | `6` | `3` | `20` / `8%` | `10` | `3` | 严格验收（适合核心教材与复杂排版） |
+
+> 若在个人 TOML 的 `[iteration]` 下直接写具体字段（如 `max_rounds = 4`），会覆盖当前档位的对应默认值。
 
 ---
 
