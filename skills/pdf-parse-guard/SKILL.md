@@ -1,7 +1,7 @@
 ---
 name: pdf-parse-guard
 description: Catch silent PDF parsing errors in Docling and MinerU before and after converting textbooks, handbooks, slides, or dictionaries to Markdown for LLMs and RAG. Use when a user wants to probe PDF font health, get engine-specific presets, spot-check risky pages, QA-check or compare Docling/MinerU Markdown outputs, apply minimal fallback image crops to broken blocks, or run v0.2 multi-round adaptive iteration and cross-book profile evolution. Do NOT use for ordinary "read or summarize this PDF" requests unrelated to Docling/MinerU parsing quality.
-version: 0.2.1
+version: 0.2.3
 license: MIT
 compatibility: Python 3.10+ (pypdf, pypdfium2, latex2mathml, markdown-it-py; optional Pillow for fallback_crop). Core probe, sample, check, compare, rules, iterate, and evolve workflows require no Docling/MinerU or heavy model dependencies.
 metadata:
@@ -62,7 +62,7 @@ pdf-parse-guard probe path/to/book.pdf --engine mineru
 Optional flags: `--config my_profile.toml`, `--lang en|de|zh|multi`, `--layer native|broken|scan`, `--genre <name>`, `--json`.
 
 - **Do not blindly force full-page OCR**: Healthy native PDFs should stay on `do_ocr=False` (Docling) or `ocr_mode=txt` (MinerU); only flagged `broken` or `scan` layers should route to OCR.
-- **Override heuristic guesses**: `lang` and `genre` detection are heuristic—pass `--lang` or `--genre` explicitly when a sample looks misclassified (for example, Chinese scanned textbooks defaulting to `en/scan` or landscape scanned forms guessed as `slides`).
+- **Override heuristic guesses**: `lang` and `genre` detection are heuristic—pass `--lang` or `--genre` explicitly when a sample looks misclassified (for example, scans with uninformative ASCII filenames or landscape scanned forms guessed as `slides`).
 - **Adjust `suggested_cli` if needed**: Starting in `v0.2.1`, `probe` includes `-o <output>` (MinerU `mineru-kit parse`), the `convert` subcommand (Docling 2.x), and quoted paths containing spaces. For Docling `broken` layers, still prefer the emitted `python_options` constructor-safe snippet.
 
 ### 2. Risk-Based Spot-Check, QA & Compare (`sample`, `check`, `compare`)

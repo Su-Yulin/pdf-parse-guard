@@ -1,4 +1,4 @@
-# Adaptive Iteration & Cross-Book Evolution (`v0.2.1`)
+# Adaptive Iteration & Cross-Book Evolution (`v0.2.3`)
 
 Use this reference when tuning presets and rules across multiple rounds or multiple books. Always keep **Docling** and **MinerU** tracks strictly separate (separate `--engine`, state directories, and `*_bank.json` files).
 
@@ -9,15 +9,23 @@ Use this reference when tuning presets and rules across multiple rounds or multi
 ### Step A: Initialize the book state ledger
 
 ```bash
-pdf-parse-guard iterate init path/to/book.pdf --engine mineru --state states/book1.json --tag source=library
+pdf-parse-guard iterate init path/to/book.pdf --engine mineru --mode balanced --state states/book1.json --tag source=library
 ```
 
-Optional flags: `--config my_profile.toml`, `--lang en|de|zh|multi`, `--layer native|broken|scan`, `--genre <name>`, repeatable `--tag key=value` (tags help `evolve taxonomy` detect split axes), `--json`.
+Optional flags: `--mode light|balanced|thorough` (default `balanced`), `--config my_profile.toml`, `--lang en|de|zh|multi`, `--layer native|broken|scan`, `--genre <name>`, repeatable `--tag key=value` (tags help `evolve taxonomy` detect split axes), `--json`.
+
+| Mode | `batch_size` | `K` (clean rounds) | Min coverage (pages / ratio) | `max_rounds` | `stagnation_rounds` | Use case |
+| --- | :---: | :---: | :---: | :---: | :---: | --- |
+| `light` | `4` | `2` | `8` / `3%` | `5` | `2` | Light spot-check (still requires 2 clean rounds) |
+| `balanced` (default) | `4` | `2` | `12` / `5%` | `6` | `2` | Everyday balance (smaller batches, safer per-round runtimes) |
+| `thorough` | `6` | `3` | `20` / `8%` | `10` | `3` | Strict sign-off for core textbooks and dense layouts |
+
+*(Any flat key placed directly under `[iteration]` in your custom TOML—e.g. `max_rounds = 4`—overrides the chosen mode's default.)*
 
 ### Step B: Sample unseen pages with memory
 
 ```bash
-pdf-parse-guard sample path/to/book.pdf --state states/book1.json --max-pages 6 --export-pdf round1.pdf -o round1_sample.json
+pdf-parse-guard sample path/to/book.pdf --state states/book1.json --max-pages 4 --export-pdf round1.pdf -o round1_sample.json
 ```
 
 Passing `--state` automatically:
@@ -44,12 +52,12 @@ pdf-parse-guard iterate record --state states/book1.json --sample round1_sample.
 - Use `--mode explore` for unseen pages and `--mode regression` when re-checking previously failing pages after a preset tweak.
 - Use `--false-positive RULE_ID` (repeatable) if visual review confirms a finding is a false positive.
 - Keep separate regression banks per engine: `docling_bank.json` vs `mineru_bank.json`.
-- **Bank write timing**: `*_bank.json` is created or updated **only once a book reaches converged status** (meeting both `consecutive_ok_rounds` and minimum coverage `max(12, ceil(total * 0.05))`). Nothing is written to the bank while `status=CONTINUE`. In `v0.2.1+`, `iterate record` prints `bank: deferred (...)` explicitly until convergence.
+- **Bank write timing**: `*_bank.json` is created or updated **only once a book reaches converged status** (meeting both `consecutive_ok_rounds` and minimum coverage from the chosen `--mode`; under default `balanced`, `K=2` and `max(12, ceil(total * 0.05))`). Nothing is written to the bank while `status=CONTINUE`. In `v0.2.1+`, `iterate record` prints `bank: deferred (...)` explicitly until convergence.
 
 ### Per-Round Progress Template (keep users informed without spinners)
 
 Emit concise 1–2 line plain-language updates **in the user's language** (keeping CLI flags, file paths, and rule IDs verbatim) at each milestone instead of running silently:
-- **Before external parse**: `[Round 2/8] Picked 2 unseen pages (P.2, P.75); running MinerU (standard/txt), typically ~10–30s…`
+- **Before external parse**: `[Round 2/6] Picked 2 unseen pages (P.2, P.75); running MinerU (standard/txt), typically ~10–30s…`
 - **After `iterate record` (`CONTINUE`)**: `[Round 2 done] 1 formula WARN added to regression | coverage=4/21 pages, clean_streak=0/2 rounds (bank deferred until CONVERGED) | Next: run iterate search and re-check past failing pages.`
 - **On stop (`CONVERGED` / `TRIPPED`)**: `[CONVERGED] Locked mineru(standard/txt) after 2 clean rounds (21/21 coverage); regression bank updated.` (or list `residual_issues` if `TRIPPED`).
 
@@ -116,3 +124,4 @@ When adding or adjusting rules (per `PATCH_LEDGER.md`):
 - **Never hardcode book titles, publisher names, or local file paths** in core code or shared presets.
 - Generalize recurring fixes into root-cause invariant checks (conservation, Unicode properties, HTML/MathML parsability) with paired positive (failing) and negative (healthy) regression tests.
 - **v0.2 MinerU preset note**: `broken` text layers have dedicated `[mineru.broken_genres]` overrides—for example, broken-layer `dictionary` escalates to `standard`/`ocr` with `disable_image_analysis = false` (whereas healthy native `dictionary` stays on `flash`/`txt`).
+- **v0.2.3 dictionary rule defaults**: `dictionary` disables `inline_math_flattened`, `inline_math_displaced`, and `umlaut_gap` by default via `[rules.genre_disabled]` (re-enable for math dictionaries via `[rules.genre_enabled]`), and `inline_math_flattened` masks IPA slash pronunciations such as `/...∫.../`.
