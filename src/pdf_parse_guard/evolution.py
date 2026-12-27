@@ -86,7 +86,7 @@ def suggest_sampling_priorities(
 
         all_cats = list(dict.fromkeys(list(current) + sorted(cat_map.keys())))
         for cat in all_cats:
-            if cat == "random" or cat == "span" or cat == "font_hazard":
+            if cat in ("random", "span", "font_hazard", "all", "regression"):
                 # Keep observational stats, but do not inject pseudo-slots into genre_priority
                 if cat in cat_map:
                     cs = cat_map[cat]

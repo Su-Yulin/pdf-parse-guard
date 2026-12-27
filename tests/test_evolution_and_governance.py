@@ -76,6 +76,30 @@ def test_priority_feedback_does_not_reorder_on_zero_hits() -> None:
     assert res["updates"] == {}
 
 
+def test_priority_feedback_excludes_all_and_regression_pseudo_slots() -> None:
+    gp = load_profile()
+    states = [
+        {
+            "schema_version": 2,
+            "book_id": "small_book",
+            "engine": "mineru",
+            "lang": "en",
+            "genre": "code_book",
+            "category_stats": {
+                "all": {"sampled": 6, "warn_hits": 2},
+                "regression": {"sampled": 3, "warn_hits": 1},
+            },
+        }
+    ]
+    res = suggest_sampling_priorities(states, gp, min_samples=2)
+    suggested = res["genres"]["code_book"]["suggested"]
+    assert "all" not in suggested
+    assert "regression" not in suggested
+    assert res["genres"]["code_book"]["changed"] is False
+    assert res["genres"]["code_book"]["stats"]["all"]["sampled"] == 6
+    assert res["genres"]["code_book"]["stats"]["regression"]["sampled"] == 3
+
+
 def test_taxonomy_split_detected_on_preset_conflict_and_valid_toml_patch() -> None:
     gp = load_profile()
     states = [
