@@ -198,12 +198,23 @@ def test_inline_math_displaced_ignores_fill_in_blank_ellipses_but_flags_real_gap
     assert "inline_math_displaced" in _ids(_eval(gap_ctx))
 
 
-def test_empty_page_skips_verified_blank_source_pdf() -> None:
+def test_empty_page_skips_verified_blank_source_pdf(tmp_path) -> None:
+    from pypdf import PdfWriter
+    from pdf_parse_guard.cli import _is_pdf_blank
+
     blank_src = PageContext(has_pdf=True, source_is_blank=True, parsed_md="", parsed_text="")
     assert "empty_page" not in _ids(_eval(blank_src))
 
     failed_parse = PageContext(has_pdf=True, source_is_blank=False, parsed_md="", parsed_text="")
     assert "empty_page" in _ids(_eval(failed_parse), "warn")
+
+    # End-to-end check on a real rendered blank PDF (guards against ctypes/memoryview quirks)
+    blank_pdf = tmp_path / "blank.pdf"
+    w = PdfWriter()
+    w.add_blank_page(width=300, height=400)
+    with blank_pdf.open("wb") as f:
+        w.write(f)
+    assert _is_pdf_blank(blank_pdf) is True
 
 
 def test_html_table_grouped_colspan_header_not_flagged_as_empty_header() -> None:

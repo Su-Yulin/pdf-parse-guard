@@ -329,14 +329,14 @@ def _is_pdf_blank(pdf_path: Path, max_dark_ratio: float = 0.001) -> bool:
             return False
         for i in range(len(doc)):
             bm = doc[i].render(scale=0.15, grayscale=True)
-            buf = memoryview(bm.buffer)
+            raw = bytes(bm.buffer)
             w, h, stride = bm.width, bm.height, bm.stride
             total = w * h
             if total <= 0:
                 continue
             dark = 0
             for y in range(h):
-                row = buf[y * stride : y * stride + w]
+                row = raw[y * stride : y * stride + w]
                 dark += sum(1 for b in row if b < 200)
             if (dark / total) >= max_dark_ratio:
                 return False
