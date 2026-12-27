@@ -235,7 +235,7 @@ Shared defaults: `format=zip`, `remote=false`, `export_md=true`, `export_middle_
 | --- | --- | --- | --- | --- |
 | `stem_textbook` | `standard` | `standard` | `advanced` | `false` |
 | `eng_handbook` | `advanced` | `advanced` | `advanced` | `false` |
-| `code_book` | `basic` | `basic` | `basic` | `false` |
+| `code_book` | `basic` | `standard` | `basic` | `false` |
 | `slides` | `standard` | `standard` | `standard` | `false` |
 | `dictionary` | `flash` | `standard` | `advanced` | `true` (`native`) / `false` (`broken`/`scan`) |
 | `general` | `basic` | `basic` | `standard` | `false` |

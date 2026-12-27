@@ -231,6 +231,10 @@ tier = "basic"
 disable_image_analysis = false
 
 # When layer == "broken", escalate tiers where validated for quality/stability:
+[mineru.broken_genres.code_book]
+tier = "standard"
+disable_image_analysis = false
+
 [mineru.broken_genres.dictionary]
 tier = "standard"
 disable_image_analysis = false

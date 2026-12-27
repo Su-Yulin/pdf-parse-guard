@@ -252,7 +252,7 @@ flowchart TD
 | --- | --- | --- | --- | --- | --- |
 | 理工 / 数学教材（`stem_textbook`） | `standard` | `standard` | `advanced` | `false` | 目录更稳、公式与高档打平；极难页可单页升档 |
 | 工程手册 / 参数表（`eng_handbook`） | `advanced` | `advanced` | `advanced` | `false` | 更能保住表格里的多层繁分数，减少丢分母 |
-| 编程 / 算法书（`code_book`） | `basic` | `basic` | `basic` | `false` | 代码围栏与缩进完整且更快 |
+| 编程 / 算法书（`code_book`） | `basic` | `standard` | `basic` | `false` | 原生代码围栏完整且更快；损坏层升至 `standard` 减少公式/乱码瑕疵 |
 | 横版课件 / PPT（`slides`） | `standard` | `standard` | `standard` | `false` | 规避稀疏版面下公式吞正文 |
 | 词典 / 词汇书（`dictionary`） | `flash` | `standard` | `advanced` | 原生 `true` / 损坏・扫描 `false` | 原生快且零单列表格塌缩；损坏层升至 `standard`、扫描件升至 `advanced` 防塌缩与行内公式扁平化 |
 | 通识 / 社科 / 经济（`general`） | `basic` | `basic` | `standard` | `false` | 平衡速度与稳定性 |

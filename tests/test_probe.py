@@ -117,6 +117,11 @@ def test_mineru_preset_matrix_is_independent(tmp_path: Path) -> None:
     assert dict_broken["ocr_mode"] == "ocr"
     assert dict_broken["disable_image_analysis"] is False
 
+    code_broken = resolve_mineru_preset({"lang": "zh", "layer": "broken", "genre": "code_book"}, gp)
+    assert code_broken["tier"] == "standard"
+    assert code_broken["ocr_mode"] == "ocr"
+    assert code_broken["disable_image_analysis"] is False
+
     dict_scan = resolve_mineru_preset({"lang": "multi", "layer": "scan", "genre": "dictionary"}, gp)
     assert dict_scan["tier"] == "advanced"
     assert dict_scan["ocr_mode"] == "ocr"
