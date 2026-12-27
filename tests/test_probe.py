@@ -170,3 +170,24 @@ def test_sampling_genre_priority_config_and_scorers() -> None:
     toc_txt = "Contents\nChapter 1 ... 1\nChapter 2 ... 15\nChapter 3 ... 30\n"
     assert _score_page_for_category("toc", toc_txt, 2, 100, False) >= 50
     assert _score_page_for_category("toc", toc_txt, 90, 100, False) == 0
+
+
+def test_detect_language_scans_and_long_english_with_stray_german_words() -> None:
+    from pdf_parse_guard.probe import _detect_language
+
+    # Scan fallback from filename
+    assert _detect_language("组合最优化理论与算法.pdf", "", "", is_scan=True) == "zh"
+    assert _detect_language("technische mechanik übungsbuch.pdf", "", "", is_scan=True) == "de"
+    assert _detect_language("de-zh 词典.pdf", "", "", is_scan=True) == "multi"
+    assert _detect_language("intro_operations_research.pdf", "", "", is_scan=True) == "en"
+
+    # Long English book with stray citations ("van der", "die roll", "Müller", "Schrödinger", "von")
+    en_body = ("This regression analysis estimates conditional expectations across samples. " * 120)
+    en_body += "See van der Vaart, von Neumann, Müller, Schrödinger, and roll a die twice."
+    en_non_ws = "".join(en_body.split())
+    assert _detect_language("regression_handbook.pdf", en_body, en_non_ws, is_scan=False) == "en"
+
+    # Genuine German text still detected as German
+    de_body = "Die Gleichung für das Moment ist nicht gleich null und wird in Kapitel 3 für Balken hergeleitet. " * 10
+    de_non_ws = "".join(de_body.split())
+    assert _detect_language("mechanics.pdf", de_body, de_non_ws, is_scan=False) == "de"

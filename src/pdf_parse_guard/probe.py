@@ -21,9 +21,46 @@ PROPRIETARY_MATH_FONT_RE = re.compile(
 _DE_STOPWORDS_RE = re.compile(
     r"\b(der|die|das|und|für|mit|von|ist|nicht|Gleichung|Kapitel|Abschnitt|Bild|Tabelle)\b"
 )
+_DE_FILENAME_HINTS_RE = re.compile(
+    r"(?i)(?:handbuch|taschenbuch|grundlagen|mechanik|übungsbuch|wörterbuch|lehrbuch|einführung|konstruktion|formelsammlung)"
+)
+_DICT_FILENAME_HINTS = ("dictionary", "wörterbuch", "glossary", "词典")
 _CJK_RE = re.compile(r"[\u4e00-\u9fff]")
 _DE_UMLAUT_RE = re.compile(r"[äöüßÄÖÜ]")
+_WORD_RE = re.compile(r"[A-Za-zÄÖÜäöüß]+")
 _BAD_TEXT_RE = re.compile(r"\ufffd|\(cid:\d+\)")
+
+
+def _detect_language(name_low: str, joined: str, non_ws: str, *, is_scan: bool) -> str:
+    """Classify PDF language using text density (ratio + floor) with filename fallback for scans."""
+    zh_cnt = len(_CJK_RE.findall(non_ws))
+    de_cnt = len(_DE_UMLAUT_RE.findall(non_ws))
+    de_words = len(_DE_STOPWORDS_RE.findall(joined))
+    word_cnt = len(_WORD_RE.findall(joined))
+    is_dict = any(k in name_low for k in _DICT_FILENAME_HINTS)
+
+    if is_scan or len(non_ws) < 20:
+        name_zh = len(_CJK_RE.findall(name_low))
+        name_de = bool(_DE_UMLAUT_RE.search(name_low) or _DE_FILENAME_HINTS_RE.search(name_low))
+        if is_dict and (name_zh >= 1 or name_de):
+            return "multi"
+        if name_zh >= 2:
+            return "zh"
+        if name_de:
+            return "de"
+        return "en"
+
+    if is_dict and (zh_cnt > 20 or de_cnt > 5):
+        return "multi"
+    if zh_cnt >= max(40, int(len(non_ws) * 0.08)):
+        return "zh"
+    # Scale German thresholds by sample size so stray citations/author names
+    # (e.g. "van der", "von", "Müller", "die roll") in long English PDFs do not trigger "de".
+    de_word_thresh = max(4, int(word_cnt * 0.015))
+    de_char_thresh = max(5, int(len(non_ws) * 0.002))
+    if de_cnt >= de_char_thresh or de_words >= de_word_thresh:
+        return "de"
+    return "en"
 
 
 def probe_pdf_page_meta(reader: PdfReader, page_idx: int) -> tuple[dict[str, Any], dict[str, int]]:
@@ -144,18 +181,7 @@ def detect_pdf_profile(
 
     # Generic filename + content-based language and genre heuristics (overridable via CLI/profile).
     name_low = path.name.lower()
-    zh_cnt = len(_CJK_RE.findall(non_ws))
-    de_cnt = len(_DE_UMLAUT_RE.findall(non_ws))
-    de_words = len(_DE_STOPWORDS_RE.findall(joined))
-
-    if any(k in name_low for k in ("dictionary", "wörterbuch", "glossary", "词典")) and (zh_cnt > 20 or de_cnt > 5):
-        lang = "multi"
-    elif zh_cnt >= max(40, int(len(non_ws) * 0.08)):
-        lang = "zh"
-    elif de_cnt >= 5 or de_words >= 4:
-        lang = "de"
-    else:
-        lang = "en"
+    lang = _detect_language(name_low, joined, non_ws, is_scan=(layer == "scan"))
 
     is_landscape = (landscape_cnt / max(1, len(sample_indices))) >= landscape_thresh
     gp_obj = profile or load_profile()
