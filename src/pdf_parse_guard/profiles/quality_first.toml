@@ -12,6 +12,12 @@ sample_pages = 15
 min_avg_chars_native = 40
 bad_char_ratio_threshold = 0.02
 pua_ratio_threshold = 0.001
+broken_page_ratio_threshold = 0.40
+pua_bullet_max_unique = 2
+inline_img_min_px = 4
+inline_img_max_height_px = 48
+inline_img_max_width_px = 400
+inline_img_page_threshold = 3
 landscape_ratio_threshold = 0.6
 
 # Genre-driven spot-check priority (engine-agnostic, used by `pdf-parse-guard sample`).

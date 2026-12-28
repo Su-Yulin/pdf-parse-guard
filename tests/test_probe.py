@@ -196,3 +196,183 @@ def test_detect_language_scans_and_long_english_with_stray_german_words() -> Non
     de_body = "Die Gleichung für das Moment ist nicht gleich null und wird in Kapitel 3 für Balken hergeleitet. " * 10
     de_non_ws = "".join(de_body.split())
     assert _detect_language("mechanics.pdf", de_body, de_non_ws, is_scan=False) == "de"
+
+
+def _make_pdf_with_streams(path: Path, page_specs: list[dict]) -> Path:
+    """Build a synthetic PDF from per-page {text, dark_rect, base_font, with_tounicode} specs."""
+    from pypdf.generic import DecodedStreamObject
+
+    writer = PdfWriter()
+    for spec in page_specs:
+        page = writer.add_blank_page(width=595, height=842)
+        base_font = spec.get("base_font", "/Helvetica")
+        font_dict = DictionaryObject(
+            {
+                NameObject("/Type"): NameObject("/Font"),
+                NameObject("/Subtype"): NameObject("/Type1"),
+                NameObject("/BaseFont"): NameObject(base_font),
+            }
+        )
+        if spec.get("with_tounicode", True):
+            font_dict[NameObject("/ToUnicode")] = NameObject("/Identity-H")
+        page[NameObject("/Resources")] = DictionaryObject(
+            {NameObject("/Font"): DictionaryObject({NameObject("/F1"): font_dict})}
+        )
+        ops: list[str] = []
+        txt = spec.get("text", "")
+        if txt:
+            esc = txt.replace("\\", "\\\\").replace("(", "\\(").replace(")", "\\)")
+            ops.append(f"BT /F1 12 Tf 40 760 Td ({esc}) Tj ET")
+        if spec.get("dark_rect", False):
+            ops.append("0 0 0 rg 50 50 400 600 re f")
+        if ops:
+            stream = DecodedStreamObject()
+            stream.set_data("\n".join(ops).encode("latin-1", errors="replace"))
+            page[NameObject("/Contents")] = writer._add_object(stream)
+    with path.open("wb") as f:
+        writer.write(f)
+    return path
+
+
+def test_analyze_page_pua_distinguishes_bullets_from_broken_glyphs() -> None:
+    from pdf_parse_guard.probe import _analyze_page_pua
+
+    ratio, deco, uniq = _analyze_page_pua("Summary \uf071 item one \uf071 item two")
+    assert ratio > 0.001
+    assert deco is True
+    assert uniq == 1
+
+    # Embedded inside a word -> NOT decorative
+    _, deco_word, _ = _analyze_page_pua("booklet /b\ue03ak/ pronunciation")
+    assert deco_word is False
+
+    # Multiple distinct matrix-bracket PUA codepoints -> NOT decorative
+    _, deco_multi, uniq_multi = _analyze_page_pua("A = \uf8ee \uf8ef \uf8f0 0 1")
+    assert deco_multi is False
+    assert uniq_multi == 3
+
+
+def test_detect_pdf_profile_page_ratio_and_mixed_scan(tmp_path: Path) -> None:
+    native_txt = "This is a clean native PDF page with plenty of readable English text for testing. " * 2
+
+    # 1 of 5 pages has missing /ToUnicode math font (20% < 40%) -> native + ocr_candidate_pages=[2]
+    localized = _make_pdf_with_streams(
+        tmp_path / "localized.pdf",
+        [
+            {"text": native_txt},
+            {"text": native_txt, "base_font": "/PearsonMATHPRO02", "with_tounicode": False},
+            {"text": native_txt},
+            {"text": native_txt},
+            {"text": native_txt},
+        ],
+    )
+    prof_loc = detect_pdf_profile(localized)
+    assert prof_loc["layer"] == "native"
+    assert prof_loc["broken_page_ratio"] == 0.2
+    assert prof_loc["ocr_candidate_pages"] == [2]
+
+    # 3 of 5 pages have missing /ToUnicode math font (60% >= 40%) -> broken
+    widespread = _make_pdf_with_streams(
+        tmp_path / "widespread.pdf",
+        [
+            {"text": native_txt, "base_font": "/PearsonMATHPRO02", "with_tounicode": False},
+            {"text": native_txt, "base_font": "/PearsonMATHPRO02", "with_tounicode": False},
+            {"text": native_txt, "base_font": "/PearsonMATHPRO02", "with_tounicode": False},
+            {"text": native_txt},
+            {"text": native_txt},
+        ],
+    )
+    prof_wide = detect_pdf_profile(widespread)
+    assert prof_wide["layer"] == "broken"
+    assert prof_wide["broken_page_ratio"] == 0.6
+
+    # 4 native text pages + 1 dark non-blank scanned page (no text) -> native + mixed_scan=True
+    mixed = _make_pdf_with_streams(
+        tmp_path / "mixed_scan.pdf",
+        [
+            {"text": native_txt},
+            {"text": native_txt},
+            {"text": "", "dark_rect": True},
+            {"text": native_txt},
+            {"text": ""},  # pure white blank page should NOT be flagged as scan
+        ],
+    )
+    prof_mix = detect_pdf_profile(mixed)
+    assert prof_mix["layer"] == "native"
+    assert prof_mix["mixed_scan"] is True
+    assert prof_mix["scan_pages_sampled"] == [3]
+    assert prof_mix["ocr_candidate_pages"] == [3]
+
+
+def _make_pdf_with_inline_images(path: Path, page_img_sizes: list[list[tuple[int, int]]]) -> Path:
+    """Build a synthetic native-text PDF with per-page /XObject /Image dimensions."""
+    from pypdf.generic import DecodedStreamObject, NumberObject
+
+    writer = PdfWriter()
+    native_txt = "This is a clean native PDF page with plenty of readable English text for testing. " * 2
+    for idx, sizes in enumerate(page_img_sizes):
+        page = writer.add_blank_page(width=595, height=842)
+        font_dict = DictionaryObject(
+            {
+                NameObject("/Type"): NameObject("/Font"),
+                NameObject("/Subtype"): NameObject("/Type1"),
+                NameObject("/BaseFont"): NameObject("/Helvetica"),
+                NameObject("/ToUnicode"): NameObject("/Identity-H"),
+            }
+        )
+        xobjs = DictionaryObject()
+        for j, (w, h) in enumerate(sizes):
+            img = DecodedStreamObject()
+            img[NameObject("/Type")] = NameObject("/XObject")
+            img[NameObject("/Subtype")] = NameObject("/Image")
+            img[NameObject("/Width")] = NumberObject(w)
+            img[NameObject("/Height")] = NumberObject(h)
+            img[NameObject("/ColorSpace")] = NameObject("/DeviceGray")
+            img[NameObject("/BitsPerComponent")] = NumberObject(8)
+            img.set_data(b"\xff" * (w * h))
+            xobjs[NameObject(f"/Im{idx}_{j}")] = writer._add_object(img)
+        page[NameObject("/Resources")] = DictionaryObject(
+            {
+                NameObject("/Font"): DictionaryObject({NameObject("/F1"): font_dict}),
+                NameObject("/XObject"): xobjs,
+            }
+        )
+        stream = DecodedStreamObject()
+        stream.set_data(f"BT /F1 12 Tf 40 760 Td ({native_txt}) Tj ET".encode("latin-1"))
+        page[NameObject("/Contents")] = writer._add_object(stream)
+    with path.open("wb") as f:
+        writer.write(f)
+    return path
+
+
+def test_detect_pdf_profile_flags_epub_style_tiny_inline_math_images(tmp_path: Path) -> None:
+    # 3/5 pages have 4 tiny inline formula images (20x14, 30x16, ...) -> layer='broken'
+    epub_pdf = _make_pdf_with_inline_images(
+        tmp_path / "epub_math.pdf",
+        [
+            [(20, 14), (30, 16), (12, 12), (45, 18)],
+            [(25, 15), (18, 12), (40, 14)],
+            [(15, 12), (22, 14), (35, 16)],
+            [(300, 200)],  # normal large figure
+            [],
+        ],
+    )
+    prof_epub = detect_pdf_profile(epub_pdf)
+    assert prof_epub["layer"] == "broken"
+    assert prof_epub["inline_img_math_pages_sampled"] == [1, 2, 3]
+    assert any("inline_image_math(3/5)" in w for w in prof_epub["font_warnings"])
+
+    # Normal book with large figures and at most 1 tiny image -> stays native
+    normal_pdf = _make_pdf_with_inline_images(
+        tmp_path / "normal_figs.pdf",
+        [
+            [(300, 200)],
+            [(400, 250), (20, 14)],
+            [(320, 180)],
+            [],
+            [(250, 150)],
+        ],
+    )
+    prof_norm = detect_pdf_profile(normal_pdf)
+    assert prof_norm["layer"] == "native"
+    assert prof_norm["inline_img_math_pages_sampled"] == []

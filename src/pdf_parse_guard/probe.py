@@ -63,18 +63,112 @@ def _detect_language(name_low: str, joined: str, non_ws: str, *, is_scan: bool) 
     return "en"
 
 
-def probe_pdf_page_meta(reader: PdfReader, page_idx: int) -> tuple[dict[str, Any], dict[str, int]]:
-    """Inspect a single PDF page's font table (missing /ToUnicode, Type3, PUA) and annotations."""
+def is_pdf_page_blank(
+    page: Any,
+    *,
+    scale: float = 0.15,
+    dark_threshold: int = 245,
+    max_dark_ratio: float = 0.0005,
+) -> bool:
+    """Return True when a rendered PDF page is effectively pure white/blank."""
+    try:
+        bm = page.render(scale=scale, grayscale=True)
+        raw = bytes(bm.buffer)
+        if not raw:
+            return False
+        dark = sum(1 for b in raw if b < dark_threshold)
+        return (dark / len(raw)) < max_dark_ratio
+    except Exception:
+        return False
+
+
+def _analyze_page_pua(text: str, max_bullet_unique: int = 2) -> tuple[float, bool, int]:
+    """Return (pua_ratio, is_decorative_bullet_only, unique_pua_count).
+
+    A page is treated as decorative-bullet-only when it contains at most
+    `max_bullet_unique` distinct PUA codepoints and every occurrence stands
+    alone between whitespace/line boundaries (e.g. Wingdings checkbox bullets
+    like U+F071), not embedded inside words or math bracket runs.
+    """
+    if not text:
+        return 0.0, False, 0
+    positions = [i for i, ch in enumerate(text) if unicodedata.category(ch) == "Co"]
+    if not positions:
+        return 0.0, False, 0
+    ratio = len(positions) / max(1, len(text))
+    unique_codes = {text[i] for i in positions}
+    if len(unique_codes) > max_bullet_unique:
+        return ratio, False, len(unique_codes)
+    standalone = True
+    n = len(text)
+    for i in positions:
+        prev_ok = i == 0 or text[i - 1].isspace()
+        next_ok = i + 1 >= n or text[i + 1].isspace()
+        if not (prev_ok and next_ok):
+            standalone = False
+            break
+    return ratio, standalone, len(unique_codes)
+
+
+def _count_tiny_inline_images(
+    page: Any,
+    *,
+    min_px: int = 4,
+    max_height_px: int = 48,
+    max_width_px: int = 400,
+) -> int:
+    """Count small inline raster /Image XObjects typical of EPUB/HTML-converted inline math."""
+    cnt = 0
+    try:
+        res = page.get("/Resources")
+        if not res:
+            return 0
+        xobjects = res.get_object().get("/XObject")
+        if not xobjects:
+            return 0
+        for _, xref in xobjects.get_object().items():
+            try:
+                obj = xref.get_object()
+                if str(obj.get("/Subtype", "")) != "/Image":
+                    continue
+                w = int(obj.get("/Width", 0))
+                h = int(obj.get("/Height", 0))
+                if min_px <= h <= max_height_px and min_px <= w <= max_width_px:
+                    cnt += 1
+            except Exception:
+                continue
+    except Exception:
+        pass
+    return cnt
+
+
+def probe_pdf_page_meta(
+    reader: PdfReader,
+    page_idx: int,
+    *,
+    pua_bullet_max_unique: int = 2,
+    inline_img_min_px: int = 4,
+    inline_img_max_height_px: int = 48,
+    inline_img_max_width_px: int = 400,
+) -> tuple[dict[str, Any], dict[str, int]]:
+    """Inspect a single PDF page's font table (missing /ToUnicode, Type3, PUA), inline images, and annotations."""
     no_tu_prop: list[str] = []
     type3: list[str] = []
     annots: dict[str, int] = {}
-    pua_chars = 0
-    raw_chars = 0
+    pua_ratio = 0.0
+    pua_deco_only = False
+    pua_unique = 0
+    tiny_inline_imgs = 0
     try:
         page = reader.pages[page_idx]
         txt = page.extract_text() or ""
-        raw_chars = len(txt)
-        pua_chars = sum(1 for ch in txt if unicodedata.category(ch) == "Co")
+        pua_ratio, pua_deco_only, pua_unique = _analyze_page_pua(txt, pua_bullet_max_unique)
+        tiny_inline_imgs = _count_tiny_inline_images(
+            page,
+            min_px=inline_img_min_px,
+            max_height_px=inline_img_max_height_px,
+            max_width_px=inline_img_max_width_px,
+        )
         res = page.get("/Resources")
         if res:
             fonts = res.get_object().get("/Font")
@@ -104,7 +198,10 @@ def probe_pdf_page_meta(reader: PdfReader, page_idx: int) -> tuple[dict[str, Any
     font_stats = {
         "no_tounicode_proprietary": sorted(set(no_tu_prop)),
         "type3_fonts": sorted(set(type3)),
-        "pua_ratio": round(pua_chars / max(1, raw_chars), 5),
+        "pua_ratio": round(pua_ratio, 5),
+        "pua_decorative_only": pua_deco_only,
+        "pua_unique": pua_unique,
+        "tiny_inline_images": tiny_inline_imgs,
     }
     return font_stats, annots
 
@@ -120,6 +217,12 @@ def detect_pdf_profile(
     min_avg_chars = float(cfg.get("min_avg_chars_native", 40))
     bad_ratio_thresh = float(cfg.get("bad_char_ratio_threshold", 0.02))
     pua_thresh = float(cfg.get("pua_ratio_threshold", 0.001))
+    broken_page_ratio_thresh = float(cfg.get("broken_page_ratio_threshold", 0.40))
+    pua_bullet_max_unique = int(cfg.get("pua_bullet_max_unique", 2))
+    inline_img_min_px = int(cfg.get("inline_img_min_px", 4))
+    inline_img_max_h = int(cfg.get("inline_img_max_height_px", 48))
+    inline_img_max_w = int(cfg.get("inline_img_max_width_px", 400))
+    inline_img_page_thresh = int(cfg.get("inline_img_page_threshold", 3))
     landscape_thresh = float(cfg.get("landscape_ratio_threshold", 0.6))
 
     path = Path(pdf_path).expanduser().resolve()
@@ -131,14 +234,22 @@ def detect_pdf_profile(
         sample_indices = list(range(0, total, step))[:sample_limit]
 
         reader = PdfReader(str(path))
+        producer = str((reader.metadata or {}).get("/Producer", "")) if reader.metadata else ""
         texts: list[str] = []
         landscape_cnt = 0
         prop_fonts_all: set[str] = set()
         type3_all: set[str] = set()
         annots_all: dict[str, int] = {}
         max_pua_ratio = 0.0
+        broken_pages_sampled: list[int] = []
+        scan_pages_sampled: list[int] = []
+        inline_img_pages_sampled: list[int] = []
+        ocr_candidate_pages: set[int] = set()
+        saw_pua_non_deco = False
+        saw_pua_deco = False
 
         for idx in sample_indices:
+            pno = idx + 1
             page = doc[idx]
             w, h = page.get_size()
             if w > h * 1.1:
@@ -148,12 +259,48 @@ def detect_pdf_profile(
             except Exception:
                 t = ""
             texts.append(t)
-            fs, ann = probe_pdf_page_meta(reader, idx)
+            p_non_ws = re.sub(r"\s+", "", t)
+            p_bad = len(_BAD_TEXT_RE.findall(t))
+            p_bad_ratio = p_bad / max(1, len(p_non_ws))
+
+            fs, ann = probe_pdf_page_meta(
+                reader,
+                idx,
+                pua_bullet_max_unique=pua_bullet_max_unique,
+                inline_img_min_px=inline_img_min_px,
+                inline_img_max_height_px=inline_img_max_h,
+                inline_img_max_width_px=inline_img_max_w,
+            )
             prop_fonts_all.update(fs["no_tounicode_proprietary"])
             type3_all.update(fs["type3_fonts"])
-            max_pua_ratio = max(max_pua_ratio, fs["pua_ratio"])
+            p_pua = fs["pua_ratio"]
+            max_pua_ratio = max(max_pua_ratio, p_pua)
+            if p_pua > pua_thresh:
+                if fs["pua_decorative_only"]:
+                    saw_pua_deco = True
+                else:
+                    saw_pua_non_deco = True
             for k, v in ann.items():
                 annots_all[k] = annots_all.get(k, 0) + v
+
+            p_is_scan = len(p_non_ws) < min_avg_chars and not is_pdf_page_blank(page)
+            if p_is_scan:
+                scan_pages_sampled.append(pno)
+                ocr_candidate_pages.add(pno)
+
+            p_has_inline_img_math = fs["tiny_inline_images"] >= inline_img_page_thresh
+            if p_has_inline_img_math:
+                inline_img_pages_sampled.append(pno)
+
+            p_is_broken = (
+                p_bad_ratio > bad_ratio_thresh
+                or bool(fs["no_tounicode_proprietary"])
+                or (p_pua > pua_thresh and not fs["pua_decorative_only"])
+                or p_has_inline_img_math
+            )
+            if p_is_broken:
+                broken_pages_sampled.append(pno)
+                ocr_candidate_pages.add(pno)
     finally:
         if owns_doc:
             doc.close()
@@ -161,6 +308,8 @@ def detect_pdf_profile(
     joined = "\n".join(texts)
     non_ws = re.sub(r"\s+", "", joined)
     avg_chars = len(non_ws) / max(1, len(sample_indices))
+    broken_page_ratio = len(broken_pages_sampled) / max(1, len(sample_indices))
+    decorative_pua_only = saw_pua_deco and not saw_pua_non_deco
 
     bad_chars = len(_BAD_TEXT_RE.findall(joined))
     bad_ratio = bad_chars / max(1, len(non_ws))
@@ -170,11 +319,14 @@ def detect_pdf_profile(
     if type3_all:
         font_warnings.append(f"type3_fonts({len(type3_all)})")
     if max_pua_ratio > pua_thresh:
-        font_warnings.append(f"pua_chars({max_pua_ratio:.2%})")
+        suffix = ",decorative_bullet_only" if decorative_pua_only else ""
+        font_warnings.append(f"pua_chars({max_pua_ratio:.2%}{suffix})")
+    if inline_img_pages_sampled:
+        font_warnings.append(f"inline_image_math({len(inline_img_pages_sampled)}/{len(sample_indices)})")
 
     if avg_chars < min_avg_chars:
         layer = "scan"
-    elif bad_ratio > bad_ratio_thresh or prop_fonts_all or max_pua_ratio > pua_thresh:
+    elif bad_ratio > bad_ratio_thresh or broken_page_ratio >= broken_page_ratio_thresh:
         layer = "broken"
     else:
         layer = "native"
@@ -192,10 +344,17 @@ def detect_pdf_profile(
         "lang": lang,
         "layer": layer,
         "genre": genre,
+        "producer": producer,
         "total_pages": total,
         "sampled_pages": len(sample_indices),
         "avg_chars_per_page": round(avg_chars, 1),
         "bad_char_ratio": round(bad_ratio, 5),
+        "broken_page_ratio": round(broken_page_ratio, 3),
+        "decorative_pua_only": decorative_pua_only,
+        "mixed_scan": bool(layer == "native" and scan_pages_sampled),
+        "scan_pages_sampled": sorted(scan_pages_sampled),
+        "inline_img_math_pages_sampled": sorted(inline_img_pages_sampled),
+        "ocr_candidate_pages": sorted(ocr_candidate_pages),
         "font_warnings": font_warnings,
         "proprietary_math_fonts": sorted(prop_fonts_all),
         "type3_fonts": sorted(type3_all),
