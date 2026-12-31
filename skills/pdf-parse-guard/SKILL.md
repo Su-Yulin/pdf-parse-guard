@@ -115,6 +115,15 @@ pdf-parse-guard init -o my_profile.toml
 
 *(On Windows PowerShell 5.1, use `Get-Content my_profile.toml -Encoding UTF8` when previewing UTF-8 TOML files.)*
 
+## VLM Review Anti-Shortcut Gate (Mandatory in Iteration Mode)
+
+Never skip visual side-by-side comparison just because `postcheck` reports `pass` or `0 WARN`:
+1. Run `pdf-parse-guard prepare-review sample.pdf --md parsed.md -o ./review --sample sample_manifest.json` to emit per-page `p{N}.png`, stripped `parsed_clean.md` (no base64 bloat), and `review_manifest.json`.
+2. Open **every** `p{N}.png` alongside `parsed_clean.md`, set `reviewed: true`, record `verdict` (`pass` | `minor` | `defect`), and log any missed errors in `issues`.
+3. Pass `--vlm-review ./review/review_manifest.json` (and `--require-vlm-review` in strict loops) to `loop record`; do **not** declare a round clean or let a book reach `CONVERGED` without completing all sampled pages.
+
+*(For human side-by-side inspection outside a VLM loop, keep using `postcheck ... --html report.html --open`.)*
+
 ## Progress Feedback (Keep Users Informed)
 
 Never run multi-step or multi-round workflows silently. **Match the user's language** for progress updates while keeping CLI flags, paths, and rule IDs verbatim. Emit brief **1–2 line plain-language updates** at key milestones:

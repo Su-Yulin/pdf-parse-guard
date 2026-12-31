@@ -94,6 +94,34 @@ def _math_inline_rule(state, silent):
     return True
 
 
+_DISPLAY_ENV_RE = re.compile(
+    r"\\begin\{[^}]*(?:matrix|align|array|cases|split|eqn|gather|stack|multlined)[^}]*\}",
+    re.IGNORECASE,
+)
+
+
+def _render_display_math(tex: str, stats: dict[str, int]) -> str:
+    """Render display math nicely in HTML without mutating the underlying Markdown."""
+    raw = tex.strip()
+    if "\\intertext" in raw:
+        stats["math_fallback"] += 1
+        return (
+            '<div class="math-block math-raw">'
+            '<div class="math-raw-label">Raw formula (contains \\intertext — broken block)</div>'
+            f"<pre>{html.escape(tex)}</pre></div>\n"
+        )
+    candidate = raw
+    if not _DISPLAY_ENV_RE.search(raw) and (re.search(r"(?<!\\)&", raw) or r"\\" in raw):
+        candidate = f"\\begin{{align*}}\n{raw}\n\\end{{align*}}"
+    m = to_mathml(candidate, True)
+    if m is None and candidate != raw:
+        m = to_mathml(raw, True)
+    if m is None:
+        stats["math_fallback"] += 1
+        return f'<div class="math-block math-raw"><pre>{html.escape(tex)}</pre></div>\n'
+    return f'<div class="math-block">{m}</div>\n'
+
+
 def build_md_renderer() -> tuple[MarkdownIt, dict[str, int]]:
     stats = {"math_fallback": 0}
     md = MarkdownIt("commonmark", {"html": True, "linkify": False, "typographer": False})
@@ -102,12 +130,7 @@ def build_md_renderer() -> tuple[MarkdownIt, dict[str, int]]:
     md.inline.ruler.before("escape", "math_inline", _math_inline_rule)
 
     def r_block(tokens, idx, options, env):
-        tex = tokens[idx].content
-        m = to_mathml(tex, True)
-        if m is None:
-            stats["math_fallback"] += 1
-            return f'<div class="math-block math-raw"><pre>{html.escape(tex)}</pre></div>\n'
-        return f'<div class="math-block">{m}</div>\n'
+        return _render_display_math(tokens[idx].content, stats)
 
     def r_inline(tokens, idx, options, env):
         tex = tokens[idx].content
@@ -313,17 +336,23 @@ main{{max-width:1440px;margin:20px auto;padding:0 16px}}
 .findings{{list-style:none;margin:0;padding:12px 18px;background:#fffdf7;border-bottom:1px solid #dfe3e8}}
 .findings li.warn::before{{content:"[WARN] ";color:#b45309;font-weight:600}}
 .findings li.info::before{{content:"[INFO] ";color:#1f6feb;font-weight:600}}
-.findings code{{background:#fff;border:1px solid #eadfbf;border-radius:3px;padding:0 4px;font-size:12px}}
+.findings code{{background:#fff;border:1px solid #eadfbf;border-radius:3px;padding:0 4px;font-size:12px;word-break:break-all}}
 .ok{{padding:12px 18px;background:#f0fdf4;color:#166534;border-bottom:1px solid #dfe3e8}}
-.split{{display:grid;grid-template-columns:minmax(320px,46%) 1fr;gap:0;align-items:start}}
+.split{{display:grid;grid-template-columns:minmax(320px,46%) minmax(0,1fr);gap:0;align-items:start}}
+.split>*{{min-width:0;box-sizing:border-box}}
 .orig{{background:#eef1f4;border-right:1px solid #dfe3e8;padding:12px;max-height:85vh;overflow-y:auto}}
 .orig-page{{margin:0 0 14px 0}}
 .orig-page figcaption{{font-size:12px;font-weight:600;color:#475569;margin-bottom:4px}}
-.orig img{{width:100%;height:auto;border:1px solid #cbd5e1;border-radius:4px;cursor:zoom-in;background:#fff}}
-.parsed{{padding:16px 22px;overflow-x:auto}}
-.parsed table{{border-collapse:collapse;margin:10px 0;font-size:13px}}
+.orig img{{width:100%;height:auto;border:1px solid #cbd5e1;border-radius:4px;cursor:zoom-in;background:#fff;display:block}}
+.parsed{{padding:16px 22px;max-height:85vh;overflow-y:auto;overflow-x:auto;overflow-wrap:anywhere}}
+.parsed img{{max-width:100%;height:auto;display:block;margin:10px 0}}
+.parsed table{{border-collapse:collapse;margin:10px 0;font-size:13px;max-width:100%;display:block;overflow-x:auto}}
 .parsed th,.parsed td{{border:1px solid #c9ced6;padding:4px 8px;vertical-align:top}}
-.math-raw pre,.math-raw{{color:#b42318;background:#fff5f5}}
+.math-block{{overflow-x:auto;max-width:100%;margin:12px 0;padding:8px 10px;background:#fafbfc;border:1px solid #eceff3;border-radius:6px}}
+.math-block math{{max-width:100%}}
+.math-raw,.math-raw pre{{color:#b42318;background:#fff5f5;border-color:#f3c6c6}}
+.math-raw-label{{font-size:11.5px;font-weight:600;color:#b42318;margin-bottom:4px}}
+.math-raw pre{{white-space:pre-wrap;word-break:break-word;margin:0;font-size:12.5px}}
 details.raw{{margin-top:20px;border-top:1px solid #e5e7eb;padding-top:10px}}
 details.raw summary{{cursor:pointer;font-size:13px;color:#475569}}
 details.raw pre{{background:#f8fafc;border:1px solid #e2e8f0;border-radius:6px;padding:10px;overflow-x:auto;font-size:12.5px;white-space:pre-wrap}}

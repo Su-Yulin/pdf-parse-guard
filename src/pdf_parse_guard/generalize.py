@@ -15,6 +15,7 @@ Functional workflow (aligned with the VLM-first rule growth loop):
 """
 from __future__ import annotations
 
+import hashlib
 import json
 import re
 from copy import deepcopy
@@ -157,6 +158,18 @@ def _normalize_perspective(item: dict[str, Any]) -> str:
     return LIBRARY_POSTCHECK
 
 
+def _safe_slug(raw: str, prefix: str, *, max_len: int = 24) -> str:
+    """Build a readable, stable rule_id slug without collapsing regex escapes into 's_s_s'."""
+    cleaned = re.sub(r"\\[sSdDwWbBnrt]", " ", raw or "")
+    cleaned = re.sub(r"[^a-zA-Z0-9]+", "_", cleaned.lower()).strip("_")
+    parts = [p for p in cleaned.split("_") if len(p) >= 2]
+    slug = "_".join(parts)[:max_len].strip("_")
+    if len(slug) < 3:
+        digest = hashlib.sha1((raw or "").encode("utf-8", errors="replace")).hexdigest()[:8]
+        return f"{prefix}_{digest}"
+    return f"{prefix}_{slug}"
+
+
 def derive_preliminary_rule(item: dict[str, Any]) -> dict[str, Any]:
     """Convert one specific page-level issue into a preliminary generalized rule."""
     kind = str(item.get("kind", "pattern")).strip().lower()
@@ -167,32 +180,32 @@ def derive_preliminary_rule(item: dict[str, Any]) -> dict[str, Any]:
     page_no = int(item.get("page_no", 1) or 1)
     note = str(item.get("note", "")).strip()
     pdf_only = bool(item.get("pdf_only", False))
+    explicit_id = re.sub(r"[^a-zA-Z0-9_]+", "_", str(item.get("rule_id") or "").strip().lower()).strip("_")
 
     if kind == "font_family":
         family, safe = abstract_font_family(raw_value)
         pattern = re.escape(family) if family else re.escape(raw_value)
         action_class = str(item.get("action_class") or (ACTION_HARD_PAGE if safe else ACTION_REVIEW_HINT))
         tier = "L3"
-        rule_id = f"cand_font_{re.sub(r'[^a-z0-9]+', '_', family.lower()).strip('_') or 'unnamed'}"
+        rule_id = explicit_id or f"cand_font_{re.sub(r'[^a-z0-9]+', '_', family.lower()).strip('_') or 'unnamed'}"
         warning = "" if safe else "protected_or_short_font_name_kept_specific"
     elif kind == "glyph_leak":
         pattern = rf"\b{re.escape(raw_value)}\b" if raw_value else ""
         action_class = str(item.get("action_class") or (ACTION_HARD_PAGE if len(raw_value) >= 3 else ACTION_REVIEW_HINT))
         tier = "L3"
-        rule_id = f"cand_glyph_{re.sub(r'[^a-z0-9]+', '_', raw_value.lower()).strip('_') or 'unnamed'}"
+        rule_id = explicit_id or f"cand_glyph_{re.sub(r'[^a-z0-9]+', '_', raw_value.lower()).strip('_') or 'unnamed'}"
         warning = "" if len(raw_value) >= 3 else "short_glyph_name_downgraded_to_review_hint"
     elif kind == "preset_note":
         pattern = raw_value
         action_class = ACTION_REVIEW_HINT
         tier = "L1"
-        rule_id = f"cand_preset_{re.sub(r'[^a-z0-9]+', '_', raw_value.lower()).strip('_') or 'note'}"
+        rule_id = explicit_id or _safe_slug(raw_value, "cand_preset")
         warning = ""
     else:
         pattern = raw_value
         action_class = str(item.get("action_class") or ACTION_REVIEW_HINT)
         tier = "L2" if item.get("structural") else "L1"
-        slug = re.sub(r"[^a-z0-9]+", "_", raw_value.lower()).strip("_")[:24] or "unnamed"
-        rule_id = f"cand_pat_{slug}"
+        rule_id = explicit_id or _safe_slug(raw_value, "cand_pat")
         warning = ""
 
     return {

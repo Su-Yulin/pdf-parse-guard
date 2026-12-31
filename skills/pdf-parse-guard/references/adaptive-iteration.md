@@ -90,10 +90,20 @@ pdf-parse-guard postcheck path/to/parsed.md --pdf round1.pdf --page-no 12 --engi
 
 *(Pass `--page-no <N>` only for a single-page extract; omit it for a merged multi-page mini-PDF so `loop record` recognizes it as a batch-collapsed check. Prefer `-o` over shell `>` on Windows.)*
 
+### Step C2: Mandatory VLM Review Prep (`prepare-review`)
+
+Before calling `loop record` in a VLM-driven iteration loop, prepare lightweight side-by-side review assets and inspect **every** sampled page (do not skip even when `postcheck` reports `0 WARN`):
+
+```bash
+pdf-parse-guard prepare-review round1.pdf --md path/to/parsed.md --sample round1_sample.json -o ./review_r1
+```
+
+Open every rendered `p{N}.png` alongside `parsed_clean.md`, set `reviewed: true` in `review_manifest.json`, fill `verdict` (`pass` | `minor` | `defect`), and log missed errors in `issues`.
+
 ### Step D: Record explore or regression round
 
 ```bash
-pdf-parse-guard loop record --state states/book1.json --sample round1_sample.json --summary round1_summary.json --mode explore --bank mineru_bank.json
+pdf-parse-guard loop record --state states/book1.json --sample round1_sample.json --summary round1_summary.json --vlm-review ./review_r1/review_manifest.json --require-vlm-review --mode explore --bank mineru_bank.json
 ```
 
 - `--mode explore` for unseen pages; `--mode regression` when re-checking past failing pages.

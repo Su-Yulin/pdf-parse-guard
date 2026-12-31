@@ -13,7 +13,7 @@ def find_docling_cli() -> str | None:
 def build_docling_hint(pdf_path: str | Path, preset: dict[str, Any]) -> list[str]:
     """Return a suggested Docling 2.x CLI invocation based on a resolved Docling preset."""
     exe = find_docling_cli() or "docling"
-    cmd = [exe, "convert", str(pdf_path), "--to", "md", "--to", "json"]
+    cmd = [exe, "convert", str(pdf_path), "--to", "md", "--to", "json", "--image-export-mode", "referenced"]
     if not preset.get("do_ocr", False):
         cmd.append("--no-ocr")
     else:

@@ -9,9 +9,20 @@ from typing import Any
 
 from .rules.base import LIBRARY_POSTCHECK, LIBRARY_PRECHECK
 
-_DRIVE_PATH_RE = re.compile(r"[A-Za-z]:\\[^\s\"']+")
-_UNIX_HOME_RE = re.compile(r"/(?:Users|home)/[^\s\"']+")
-_PDF_FILENAME_RE = re.compile(r"[^\s/\\\"']+\.pdf\b", re.IGNORECASE)
+_DRIVE_PATH_RE = re.compile(
+    r"[A-Za-z]:\\(?:[^\r\n\"'<>|?*]+?\.pdf\b|[^\r\n\"'<>|?*]+?(?=(?:\s+(?:and|or|on|with|in|to|for)\b|[,;\"']|$)))",
+    re.IGNORECASE,
+)
+_DRIVE_PATH_FALLBACK_RE = re.compile(r"[A-Za-z]:\\[^\s\"']+")
+_UNIX_HOME_RE = re.compile(
+    r"/(?:Users|home)/(?:[^\r\n\"'<>|?*]+?\.pdf\b|[^\s\"']+)",
+    re.IGNORECASE,
+)
+_PDF_FILENAME_RE = re.compile(
+    r"(?:[^\s/\\\"']+(?:\s+[^\s/\\\"']+){0,12}\.pdf\b|[^\s/\\\"']+\.pdf\b)",
+    re.IGNORECASE,
+)
+_RESIDUAL_DIR_RE = re.compile(r"(?:^|[\s\"'(<])(?:Library|Personal\s+Library)\\[^\r\n\"']+", re.IGNORECASE)
 
 _PRIVATE_RULE_KEYS = frozenset({"source_books", "evidence_pages"})
 
@@ -21,12 +32,14 @@ def _utc_now_iso() -> str:
 
 
 def _sanitize_text(text: str) -> tuple[str, int]:
-    """Redact absolute paths and .pdf filenames from free-form text."""
+    """Redact absolute paths (including spaces/CJK) and .pdf filenames from free-form text."""
     removed = 0
     out = text
     for pat, repl in (
         (_DRIVE_PATH_RE, "<REDACTED_PATH>"),
+        (_DRIVE_PATH_FALLBACK_RE, "<REDACTED_PATH>"),
         (_UNIX_HOME_RE, "<REDACTED_PATH>"),
+        (_RESIDUAL_DIR_RE, " <REDACTED_PATH>"),
         (_PDF_FILENAME_RE, "<REDACTED_PDF>"),
     ):
         out, n = pat.subn(repl, out)
@@ -196,12 +209,13 @@ def check_bundle_privacy_clean(bundle: dict[str, Any]) -> list[str]:
     leaks: list[str] = []
     for text in _iter_strings(bundle):
         for pat, label in (
-            (_DRIVE_PATH_RE, "windows_drive_path"),
+            (_DRIVE_PATH_FALLBACK_RE, "windows_drive_path"),
             (_UNIX_HOME_RE, "unix_home_path"),
+            (_RESIDUAL_DIR_RE, "residual_dir_path"),
             (_PDF_FILENAME_RE, "pdf_filename"),
         ):
             for m in pat.findall(text):
-                leaks.append(f"{label}:{m}")
+                leaks.append(f"{label}:{m.strip()}")
     return leaks
 
 

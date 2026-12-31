@@ -400,6 +400,8 @@ def record_round(
     preset_override: dict[str, Any] | None = None,
     false_positives: list[str] | set[str] | None = None,
     bank_path: str | Path | None = None,
+    vlm_review: dict[str, Any] | None = None,
+    require_vlm_review: bool = False,
 ) -> dict[str, Any]:
     """Record one explore or regression round into `state` and evaluate status."""
     if mode not in VALID_MODES:
@@ -444,6 +446,21 @@ def record_round(
             clean_pages.update(target_pages)
 
     round_pages = sorted(set(page_cat_map.keys()) | warn_pages | clean_pages)
+    vlm_status: dict[str, Any] | None = None
+    vlm_reviewed = False
+    if vlm_review is not None:
+        from .review import validate_vlm_review
+
+        vlm_status = validate_vlm_review(vlm_review, expected_pages=round_pages)
+        vlm_reviewed = bool(vlm_status["all_reviewed"])
+        if not vlm_reviewed:
+            raise ValueError(
+                f"VLM review incomplete: missing reviewed=true for page(s) {vlm_status['missing_pages']}."
+            )
+    elif require_vlm_review:
+        raise ValueError(
+            "VLM review required (--require-vlm-review), but no --vlm-review manifest was provided."
+        )
     total_warns = sum(warn_rules.values())
     total_fps = sum(fp_rules.values())
     effective_warns = sum(eff_warn_rules.values())
@@ -540,11 +557,17 @@ def record_round(
         "false_positive_rules": fp_rules,
         "effective_warn_rules": eff_warn_rules,
         "warn_pages": sorted(warn_pages),
+        "vlm_reviewed": vlm_reviewed,
+        "vlm_review_summary": vlm_status,
     }
     state.setdefault("rounds", []).append(round_entry)
     state["updated_at"] = _utc_now_iso()
 
     evaluate_book_state(state)
+
+    if state["status"] == "CONVERGED" and require_vlm_review and not vlm_reviewed:
+        state["status"] = "CONTINUE"
+        state["stop_reason"] = "vlm_review_required"
 
     if state["status"] == "CONVERGED" and bank_path is not None:
         _update_regression_bank(bank_path, state)

@@ -54,6 +54,7 @@ from .probe import (
     resolve_mineru_preset,
 )
 from .report import open_html_report, render_check_html
+from .review import prepare_vlm_review, strip_embedded_images
 from .rules.base import build_default_registry, compute_composite_grade, derive_page_action
 from .rules.context import PageContext
 from .runner import execute_single_engine_run
@@ -217,6 +218,25 @@ def _cmd_probe(args: argparse.Namespace) -> int:
             hint = build_mineru_hint(pdf, preset)
             py_snippet = None
         item = {"profile": prof, "preset": preset, "suggested_cli": hint}
+        if args.secondary:
+            sec = load_store(args.secondary, default_fn=lambda: empty_secondary_library(engine=args.engine))
+            fonts_seen = " ".join(
+                list(prof.get("proprietary_math_fonts") or [])
+                + list(prof.get("symbolic_latin_no_tounicode_fonts") or [])
+                + list(prof.get("legacy_diff_coded_fonts") or [])
+                + list(prof.get("legacy_diff_coded_glyphs") or [])
+            )
+            local_hits: list[dict[str, Any]] = []
+            for r in sec.get("precheck") or []:
+                pat = str(r.get("pattern") or "")
+                if pat and fonts_seen:
+                    try:
+                        if re.search(pat, fonts_seen, re.IGNORECASE):
+                            local_hits.append({"rule_id": r.get("rule_id"), "action_class": r.get("action_class"), "pattern": pat})
+                    except re.error:
+                        if pat.lower() in fonts_seen.lower():
+                            local_hits.append({"rule_id": r.get("rule_id"), "action_class": r.get("action_class"), "pattern": pat})
+            item["local_rule_hits"] = local_hits
         if py_snippet:
             item["python_options"] = py_snippet
         results.append(item)
@@ -432,6 +452,21 @@ def _cmd_check(args: argparse.Namespace) -> int:
         if args.open:
             open_html_report(out_html)
 
+    clean_md_for_len, stripped_img_cnt = strip_embedded_images(md_text)
+    local_hits: list[dict[str, Any]] = []
+    if args.secondary:
+        sec = load_store(args.secondary, default_fn=lambda: empty_secondary_library(engine=args.engine))
+        for r in sec.get("postcheck") or []:
+            pat = str(r.get("pattern") or "")
+            if not pat:
+                continue
+            try:
+                if re.search(pat, clean_md_for_len):
+                    local_hits.append({"rule_id": r.get("rule_id"), "action_class": r.get("action_class"), "pattern": pat})
+            except re.error:
+                if pat in clean_md_for_len:
+                    local_hits.append({"rule_id": r.get("rule_id"), "action_class": r.get("action_class"), "pattern": pat})
+
     payload: dict[str, Any] | None = None
     if args.json or args.json_out:
         payload = {
@@ -442,18 +477,20 @@ def _cmd_check(args: argparse.Namespace) -> int:
             "genre": args.genre,
             "layer": args.layer,
             "elapsed_sec": args.elapsed,
+            "stripped_base64_images": stripped_img_cnt,
             "composite_grade": grade,
             "grade": grade,
             "pages": [
                 {
                     "page_no": pno,
-                    "text_len": len(re.sub(r"\s+", "", md_text)),
+                    "text_len": len(re.sub(r"\s+", "", clean_md_for_len)),
                     "action": page_action["action"],
                     "findings": finding_dicts,
                 }
             ],
             "page_actions": [page_action],
             "findings": finding_dicts,
+            "local_rule_hits": local_hits,
         }
 
     if args.json_out and payload is not None:
@@ -526,18 +563,39 @@ def _cmd_iterate_init(args: argparse.Namespace) -> int:
     return 0
 
 
+def _cmd_prepare_review(args: argparse.Namespace) -> int:
+    manifest = load_json_file(args.sample) if args.sample else None
+    try:
+        res = prepare_vlm_review(args.pdf, args.md, args.out, sample_manifest=manifest, scale=args.scale)
+    except RuntimeError as exc:
+        raise SystemExit(str(exc)) from exc
+    if args.json:
+        print(json.dumps(res, indent=2, ensure_ascii=False))
+        return 0
+    print(f"[prepare-review] rendered {len(res['pages'])} page PNG(s) + clean MD (stripped {res['stripped_base64_images']} base64 img(s))")
+    print(f"  manifest: {res['manifest_path']}")
+    print(f"  clean_md: {res['clean_md']}")
+    return 0
+
+
 def _cmd_iterate_record(args: argparse.Namespace) -> int:
     state = load_book_state(args.state)
     summaries = [load_json_file(p) for p in args.summary]
     manifest = load_json_file(args.sample) if args.sample else None
-    record_round(
-        state,
-        summaries,
-        sample_manifest=manifest,
-        mode=args.mode,
-        false_positives=args.false_positive,
-        bank_path=args.bank,
-    )
+    vlm_review = load_json_file(args.vlm_review) if args.vlm_review else None
+    try:
+        record_round(
+            state,
+            summaries,
+            sample_manifest=manifest,
+            mode=args.mode,
+            false_positives=args.false_positive,
+            bank_path=args.bank,
+            vlm_review=vlm_review,
+            require_vlm_review=args.require_vlm_review,
+        )
+    except ValueError as exc:
+        raise SystemExit(str(exc)) from exc
     save_book_state(state, args.state)
     if args.json:
         print(json.dumps(state, indent=2, ensure_ascii=False))
@@ -550,6 +608,13 @@ def _cmd_iterate_record(args: argparse.Namespace) -> int:
         + (f" ({state['stop_reason']})" if state.get("stop_reason") else "")
     )
     print(f"  seen={len(state['seen_pages'])}/{state['total_pages']} | regression_pages={state['regression_pages']}")
+    if not latest.get("vlm_reviewed"):
+        msg = (
+            "  提示: 本轮未传入 --vlm-review 逐页核验回执（若为 VLM 迭代循环，请先 prepare-review 并逐页打开原图核验）。"
+            if ui_lang == "zh"
+            else "  note: recorded without --vlm-review checklist (for VLM loops, run prepare-review and inspect all page PNGs first)."
+        )
+        print(msg)
     prog_label = "进度" if ui_lang == "zh" else "progress"
     print(f"  {prog_label}: {_format_progress_line(state, ui_lang=ui_lang)}")
     if args.bank:
@@ -828,6 +893,7 @@ def _cmd_evolve_govern(args: argparse.Namespace) -> int:
         profile=gp,
         states=states,
         local_ledger_path=args.ledger,
+        secondary_path=args.secondary,
         force_now=args.now,
     )
     if args.json:
@@ -880,6 +946,7 @@ def build_parser() -> argparse.ArgumentParser:
     p_probe.add_argument("--lang", choices=["en", "de", "zh", "multi"])
     p_probe.add_argument("--layer", choices=["native", "broken", "scan"])
     p_probe.add_argument("--genre", help="Override detected genre (supports custom/child genres).")
+    p_probe.add_argument("--secondary", help="Optional local secondary dual-library JSON to check for matching local precheck rules.")
     p_probe.add_argument("--ui-lang", choices=["auto", "en", "zh"], default="auto", help="Language for human-readable progress messages.")
     p_probe.add_argument("--json", action="store_true")
     p_probe.set_defaults(func=_cmd_probe)
@@ -931,6 +998,7 @@ def build_parser() -> argparse.ArgumentParser:
     p_check.add_argument("--layer", choices=["native", "broken", "scan"], default="native")
     p_check.add_argument("--config", help="Optional TOML profile override.")
     p_check.add_argument("--disable-rule", action="append", help="Rule ID to disable (repeatable).")
+    p_check.add_argument("--secondary", help="Optional local secondary dual-library JSON to report matching local postcheck rules.")
     p_check.add_argument("--html", help="Optional path to write standalone HTML QA report (default off in VLM-driven loops).")
     p_check.add_argument("--open", action="store_true", help="Open HTML report in default browser.")
     p_check.add_argument("--json", action="store_true")
@@ -988,7 +1056,21 @@ def build_parser() -> argparse.ArgumentParser:
     pi_rec.add_argument("--sample", help="Optional sample manifest JSON (maps pages to sampling categories).")
     pi_rec.add_argument("--mode", choices=["explore", "regression"], default="explore")
     pi_rec.add_argument("--false-positive", action="append", help="Rule ID confirmed as false positive in this round (repeatable).")
+    p_prep = sub.add_parser(
+        "prepare-review",
+        help="Render sample PDF pages to PNGs, strip base64 images from Markdown, and emit a VLM review checklist.",
+    )
+    p_prep.add_argument("pdf", help="Sample or source PDF path.")
+    p_prep.add_argument("--md", required=True, help="Parsed Markdown path.")
+    p_prep.add_argument("-o", "--out", required=True, help="Output directory for PNGs, parsed_clean.md, and review_manifest.json.")
+    p_prep.add_argument("--sample", help="Optional sample manifest JSON (maps sample pages to original book page numbers).")
+    p_prep.add_argument("--scale", type=float, default=1.2, help="PNG render scale (default 1.2).")
+    p_prep.add_argument("--json", action="store_true")
+    p_prep.set_defaults(func=_cmd_prepare_review)
+
     pi_rec.add_argument("--bank", help="Optional engine-specific cross-book regression bank JSON path.")
+    pi_rec.add_argument("--vlm-review", help="Optional VLM review_manifest.json; rejects recording if any sampled page lacks reviewed=true.")
+    pi_rec.add_argument("--require-vlm-review", action="store_true", help="Refuse recording / CONVERGED bank write without a completed --vlm-review manifest.")
     pi_rec.add_argument("--config", help="Optional TOML profile override.")
     pi_rec.add_argument("--ui-lang", choices=["auto", "en", "zh"], default="auto", help="Language for human-readable progress messages.")
     pi_rec.add_argument("--json", action="store_true")
@@ -1075,6 +1157,7 @@ def build_parser() -> argparse.ArgumentParser:
     )
     pe_gov.add_argument("paths", nargs="*", help="Optional iteration state JSON files or directories.")
     pe_gov.add_argument("--ledger", help="Optional local JSON ledger containing candidate_rules.")
+    pe_gov.add_argument("--secondary", help="Optional local secondary dual-library JSON to include in governance audit.")
     pe_gov.add_argument("--config", help="Optional TOML profile override.")
     pe_gov.add_argument("--now", action="store_true", help="Trigger generalization audit immediately regardless of soft threshold.")
     pe_gov.add_argument("--json", action="store_true")

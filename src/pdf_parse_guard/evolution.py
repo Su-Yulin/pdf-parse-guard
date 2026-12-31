@@ -411,6 +411,7 @@ def analyze_governance(
     *,
     states: list[dict[str, Any]] | None = None,
     local_ledger_path: str | Path | None = None,
+    secondary_path: str | Path | None = None,
     force_now: bool = False,
 ) -> dict[str, Any]:
     """Audit rule lifecycle, candidate consolidation threshold, and cross-book rule conflicts."""
@@ -446,6 +447,22 @@ def analyze_governance(
                             "source": "local_ledger",
                         }
                     )
+    if secondary_path is not None:
+        sp = Path(secondary_path).expanduser().resolve()
+        if sp.is_file():
+            sdata = load_json_file(sp)
+            if isinstance(sdata, dict):
+                for lib_key in ("precheck", "postcheck"):
+                    for item in sdata.get(lib_key) or []:
+                        if isinstance(item, dict):
+                            candidates.append(
+                                {
+                                    "rule_id": str(item.get("rule_id", "unnamed")),
+                                    "layer": str(item.get("tier") or lib_key),
+                                    "genres": list(item.get("genres") or ["*"]),
+                                    "source": f"secondary:{lib_key}",
+                                }
+                            )
 
     by_group: dict[str, list[dict[str, Any]]] = defaultdict(list)
     for c in candidates:

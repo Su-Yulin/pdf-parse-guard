@@ -27,7 +27,7 @@ def test_rules_json_outputs_32_items(capsys: pytest.CaptureFixture[str]) -> None
     assert rc == 0
     data = json.loads(capsys.readouterr().out)
     assert isinstance(data, list)
-    assert len(data) == 32
+    assert len(data) == 35
     assert {"rule_id", "scope", "default_severity", "library", "action_class", "engines", "description"} <= set(data[0].keys())
 
 
@@ -141,6 +141,7 @@ def test_docling_hint_uses_convert_subcommand() -> None:
     cmd_native = build_docling_hint("book.pdf", {"do_ocr": False, "do_table_structure": True, "table_mode": "accurate"})
     assert cmd_native[1] == "convert"
     assert cmd_native[2] == "book.pdf"
+    assert "--image-export-mode" in cmd_native and cmd_native[cmd_native.index("--image-export-mode") + 1] == "referenced"
     assert "--no-ocr" in cmd_native
     assert "--table-mode" in cmd_native and "accurate" in cmd_native
 

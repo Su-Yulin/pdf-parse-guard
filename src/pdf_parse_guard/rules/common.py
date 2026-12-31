@@ -209,6 +209,17 @@ def _rule_replacement(ctx: PageContext, _params: dict[str, Any]) -> list[Finding
     if moji:
         parts.append(f"{len(moji)} mojibake sequences")
     snips = snippets(_MOJIBAKE_RE, md) if moji else ([repr(x) for x in dict.fromkeys(pua)][:3] if pua else [])
+    if not hits and not ctrl and not moji and len(pua) == 1:
+        return [
+            Finding(
+                "replacement",
+                "Isolated private-use glyph (verify)",
+                INFO,
+                f"1 isolated PUA glyph (U+{ord(pua[0]):04X}) — often a copyright/symbol font mapping; spot-check visually.",
+                snips,
+                action_class=ACTION_REVIEW_HINT,
+            )
+        ]
     return [Finding("replacement", "Unicode health defect", WARN, ", ".join(parts), snips)]
 
 
@@ -475,6 +486,76 @@ def _rule_math_fallback(ctx: PageContext, _params: dict[str, Any]) -> list[Findi
     return [Finding("math_fallback", "MathML preview fallback", INFO, f"{ctx.math_fallback} LaTeX expression(s) fell back to raw source in HTML preview.")]
 
 
+_PROSE_HTML_ENTITY_RE = re.compile(r"&(?:lt|gt|amp);")
+_BARE_AMP_RE = re.compile(r"(?<!\\)&")
+_LATEX_ALIGN_ENV_RE = re.compile(
+    r"\\begin\{[^}]*(?:matrix|align|array|cases|split|eqn|gather|stack|multlined)[^}]*\}",
+    re.IGNORECASE,
+)
+_DOCVORTEX_DIV_RE = re.compile(r'<div\s+class="docvortex-[^"]*"', re.IGNORECASE)
+
+
+def _rule_html_entity_leak(ctx: PageContext, _params: dict[str, Any]) -> list[Finding]:
+    """Flag HTML entity escapes (&lt;, &gt;, &amp;) leaked into prose outside code/HTML tables/display math."""
+    text = re.sub(r"```[\s\S]*?```|`[^`]+`", " ", ctx.parsed_md)
+    text = re.sub(r"<table[\s\S]*?</table>", " ", text, flags=re.IGNORECASE)
+    text = re.sub(r"\$\$[\s\S]*?\$\$", " ", text)
+    hits = _PROSE_HTML_ENTITY_RE.findall(text)
+    if not hits:
+        return []
+    return [
+        Finding(
+            "html_entity_leak",
+            "HTML entity leaked into prose",
+            INFO,
+            f"{len(hits)} unescaped HTML entity token(s) in prose (e.g. &lt;/&gt;/&amp;).",
+            snippets(_PROSE_HTML_ENTITY_RE, text),
+            library=LIBRARY_POSTCHECK,
+            action_class=ACTION_REVIEW_HINT,
+        )
+    ]
+
+
+def _rule_bare_math_amp(ctx: PageContext, _params: dict[str, Any]) -> list[Finding]:
+    """Flag unescaped '&' alignment tabs inside display math blocks lacking an alignment/matrix environment."""
+    bad: list[str] = []
+    for m in re.finditer(r"\$\$([\s\S]*?)\$\$", ctx.parsed_md):
+        body = m.group(1)
+        if not _LATEX_ALIGN_ENV_RE.search(body) and _BARE_AMP_RE.search(body):
+            bad.append(re.sub(r"\s+", " ", body.strip())[:80])
+    if not bad:
+        return []
+    return [
+        Finding(
+            "bare_math_amp",
+            "Bare '&' in display math without environment",
+            INFO,
+            f"{len(bad)} display math block(s) contain bare '&' without aligned/cases/matrix environment.",
+            bad[:2],
+            library=LIBRARY_POSTCHECK,
+            action_class=ACTION_REVIEW_HINT,
+        )
+    ]
+
+
+def _rule_raw_html_wrapper(ctx: PageContext, _params: dict[str, Any]) -> list[Finding]:
+    """Flag parser-internal HTML wrapper divs leaked into Markdown."""
+    hits = _DOCVORTEX_DIV_RE.findall(ctx.parsed_md)
+    if not hits:
+        return []
+    return [
+        Finding(
+            "raw_html_wrapper",
+            "Parser-internal HTML wrapper leaked",
+            INFO,
+            f"{len(hits)} parser-internal HTML wrapper div(s) found in Markdown.",
+            hits[:2],
+            library=LIBRARY_POSTCHECK,
+            action_class=ACTION_REVIEW_HINT,
+        )
+    ]
+
+
 def _rule_scanned_page(ctx: PageContext, _params: dict[str, Any]) -> list[Finding]:
     if not ctx.has_pdf or ctx.pdf_text.strip():
         return []
@@ -526,7 +607,10 @@ def register_common_rules(registry: RuleRegistry) -> None:
         Rule("code_fence", "code", WARN, "Detect unclosed code fences and entity/smart-quote corruption.", _rule_code_fence, layer="serialization", library=LIBRARY_POSTCHECK, action_class=ACTION_HARD_BLOCK),
         Rule("image_missing", "page", WARN, "Detect missing referenced image files.", _rule_image_missing, layer="asset_integrity", library=LIBRARY_POSTCHECK, action_class=ACTION_HARD_PAGE),
         Rule("math_fallback", "formula", INFO, "Note LaTeX blocks falling back to raw text in HTML preview.", _rule_math_fallback, layer="serialization", library=LIBRARY_POSTCHECK, action_class=ACTION_REVIEW_HINT),
-        Rule("scanned_page", "page", INFO, "Note source PDF pages without a native text layer.", _rule_scanned_page, layer="font_cmap", library=LIBRARY_PRECHECK, action_class=ACTION_HARD_PAGE),
+        Rule("scanned_page", "page", INFO, "Note source PDF pages without a native text layer.", _rule_scanned_page, layer="font_cmap", library=LIBRARY_PRECHECK, action_class=ACTION_REVIEW_HINT),
+        Rule("html_entity_leak", "prose", INFO, "Detect HTML entity escapes (&lt;/&gt;/&amp;) leaked into prose.", _rule_html_entity_leak, layer="serialization", library=LIBRARY_POSTCHECK, action_class=ACTION_REVIEW_HINT),
+        Rule("bare_math_amp", "formula", INFO, "Detect bare '&' inside display math lacking aligned/cases/matrix environment.", _rule_bare_math_amp, layer="formula_prose", library=LIBRARY_POSTCHECK, action_class=ACTION_REVIEW_HINT),
+        Rule("raw_html_wrapper", "prose", INFO, "Detect parser-internal HTML wrapper divs leaked into Markdown.", _rule_raw_html_wrapper, layer="serialization", library=LIBRARY_POSTCHECK, action_class=ACTION_REVIEW_HINT),
         Rule("slide_sparse", "page", WARN, "Detect nearly blank landscape pages.", _rule_slide_sparse, layer="layout_order", library=LIBRARY_POSTCHECK, action_class=ACTION_REVIEW_HINT),
         Rule("empty_page", "page", WARN, "Detect empty parsed pages.", _rule_empty_page, layer="layout_order", library=LIBRARY_POSTCHECK, action_class=ACTION_HARD_PAGE),
         Rule("low_text", "page", WARN, "Detect drastic character drop vs native PDF text layer.", _rule_low_text, layer="layout_order", library=LIBRARY_POSTCHECK, action_class=ACTION_HARD_PAGE),

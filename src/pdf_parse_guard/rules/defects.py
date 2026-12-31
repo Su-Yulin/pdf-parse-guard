@@ -90,6 +90,7 @@ def table_defect_reason(
     max_span: int = 50,
     single_col_min_rows: int = 3,
     single_col_min_avg_chars: float = 35.0,
+    giant_single_col_min_chars: int = 300,
 ) -> str | None:
     """Element-level table health check for HTML ``<table>`` and Markdown pipe tables."""
     t = (text or "").strip()
@@ -122,15 +123,18 @@ def table_defect_reason(
 
     rows = [ln.strip() for ln in t.splitlines() if MD_TABLE_ROW_RE.match(ln)]
     data_rows = [r for r in rows if not MD_SEP_ROW_RE.match(r)]
-    if len(data_rows) < 2:
+    if not data_rows:
         return None
     widths = [len(re.split(r"(?<!\\)\|", r.strip().strip("|"))) for r in data_rows]
     common = max(set(widths), key=widths.count)
     if any(w != common for w in widths):
         return f"Markdown table column mismatch (dominant={common})"
-    if all(w == 1 for w in widths) and len(data_rows) >= single_col_min_rows:
-        avg_len = sum(len(re.sub(r"\s+", "", r.strip().strip("|"))) for r in data_rows) / len(data_rows)
-        if avg_len >= single_col_min_avg_chars:
+    if all(w == 1 for w in widths):
+        total_chars = sum(len(re.sub(r"\s+", "", r.strip().strip("|"))) for r in data_rows)
+        avg_len = total_chars / len(data_rows)
+        if (len(data_rows) >= single_col_min_rows and avg_len >= single_col_min_avg_chars) or (
+            len(data_rows) < single_col_min_rows and total_chars >= giant_single_col_min_chars
+        ):
             return "prose collapsed into single-column Markdown table"
     return None
 
