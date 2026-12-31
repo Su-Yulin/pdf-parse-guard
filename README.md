@@ -13,7 +13,7 @@ When we convert PDFs to Markdown with Docling or MinerU, nothing is worse than a
 ### Highlights
 
 - **Continuous local iteration**: Pair with any agent harness (Claude Code, Antigravity, Pi, DeepSeek Harness, etc.) for **rule collection & generalization** (dual-perspective, two-stage), non-repeating sampling, regression re-checks, **engine parameter** tuning, and sanitized GitHub exports.
-- **Dual-perspective rule library (currently 32 rules)**: Splits **precheck (PDF view)** and **postcheck (Markdown view)**, moving checks left into precheck whenever feasible to cut rework while sharing one defect-detection core to minimize false alarms (see [PATCH_LEDGER.md](PATCH_LEDGER.md)).
+- **Dual-perspective rule library (currently 37 rules)**: Splits **precheck (PDF view)** and **postcheck (Markdown view)**, moving checks left into precheck whenever feasible to cut rework while sharing one defect-detection core to minimize false alarms (see [PATCH_LEDGER.md](PATCH_LEDGER.md)).
 - **Separate presets + single-engine `run`**: Keeps Docling and MinerU preset matrices strictly separate and ships a thin `run` entry point for precheck, fast parse, subset OCR rerun, and block cropping — zero cross-engine switching (a separate repository for cross-engine auto-routing is planned).
 - **Minimal image-crop fallback**: Replaces only confirmed broken blocks (e.g., auxiliary-line block matrices, runaway equations, malformed tables) with high-res PNG crops and reason comments — leaving healthy large formulas intact.
 - **Lightweight & ready to use**: Install via `pip install pdf-parse-guard` with a bundled Agent Skill (`skills/pdf-parse-guard/`, HTML preview off by default in VLM-driven loops).
@@ -251,7 +251,7 @@ pdf-parse-guard postcheck path/to/parsed.md --pdf sample.pdf --engine mineru --l
 > Primary v0.3 command names are shown below; legacy aliases (`probe` / `check` / `compare` / `iterate` / `evolve`) remain supported.
 
 ```bash
-# List all 32 built-in dual-perspective QA rules (supports --library and --action-class)
+# List all 37 built-in dual-perspective QA rules (supports --library and --action-class)
 pdf-parse-guard rules
 
 # Generate your own editable TOML profile

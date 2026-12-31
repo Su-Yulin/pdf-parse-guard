@@ -13,7 +13,7 @@
 ### 核心亮点
 
 - **本地持续迭代**：配合任意 Agent 工具（Claude Code、Antigravity、Pi、DeepSeek Harness 等），支持**规则收集与泛化**（双视角两级泛化）、不重复抽样、旧错页回归与**引擎参数**微调，并可脱敏导出回流社区。
-- **双视角规则库（当前 32 条）**：拆开**预检（PDF 原件视角）**与**后检（Markdown 输出视角）**，能前移到预检的尽量前移以减少返工，并共用一套底层坏块判据降低误报（详见 [PATCH_LEDGER.md](PATCH_LEDGER.md)）。
+- **双视角规则库（当前 37 条）**：拆开**预检（PDF 原件视角）**与**后检（Markdown 输出视角）**，能前移到预检的尽量前移以减少返工，并共用一套底层坏块判据降低误报（详见 [PATCH_LEDGER.md](PATCH_LEDGER.md)）。
 - **预设分开 + 单引擎开环 `run`**：Docling 与 MinerU 各自独立维护质量优先预设矩阵；内置单引擎 `run` 串联预检、快跑、坏页补跑 OCR 与坏块裁图，不跨引擎切换（跨引擎自动路由的第二个仓库计划另行开发）。
 - **最小范围原图兜底**：仅把确凿损坏的块（如带辅助线的分块矩阵、失控公式、错列表格）替换为高清原图切片并附原因注释，不误伤健康大框公式。
 - **轻量即装，开箱即用**：`pip install pdf-parse-guard` 即可使用，自带标准 Agent Skill（`skills/pdf-parse-guard/`，VLM 审稿循环默认关闭 HTML 对照）。
@@ -267,7 +267,7 @@ pdf-parse-guard postcheck path/to/parsed.md --pdf sample.pdf --engine mineru --l
 > 下方统一使用 v0.3 直观主命令；旧别名（`probe` / `check` / `compare` / `iterate` / `evolve`）均保留兼容。
 
 ```bash
-# 查看内置 32 条双视角检查规则（支持 --library precheck|postcheck 与 --action-class hard_page|hard_block|review_hint）
+# 查看内置 37 条双视角检查规则（支持 --library precheck|postcheck 与 --action-class hard_page|hard_block|review_hint）
 pdf-parse-guard rules
 
 # 导出属于你自己的配置文件（之后想怎么调都在这里改）

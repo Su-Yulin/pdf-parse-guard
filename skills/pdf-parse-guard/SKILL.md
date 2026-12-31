@@ -41,7 +41,7 @@ Especially useful for **classic multi-edition textbooks with decorative layouts 
 | Classify PDF, get Docling/MinerU presets, and precheck PDF font risks | **1. Precheck & Preset** (`precheck` / `classify`) |
 | Single-engine open-loop parse + subset OCR rerun for bad pages | **2. Single-Engine Run** (`run --engine ...`) |
 | Spot-check risky pages, postcheck Markdown, or compare reports | **3. Sample, Postcheck & Compare** (`sample`, `postcheck`, `compare-reports`) |
-| Inspect the 32 dual-perspective rules or export a local TOML profile | **4. Rules & Local Profile** (`rules`, `init`) |
+| Inspect the 37 dual-perspective rules or export a local TOML profile | **4. Rules & Local Profile** (`rules`, `init`) |
 | Crop confirmed broken blocks (`crop-blocks` CLI / Python API) or harden downstream LLM prompts | Read [references/downstream-defense.md](references/downstream-defense.md) |
 | Run VLM-driven two-stage rule generalization (`generalize first/merge`), multi-round `loop`/`param-tune`, `maintain` cross-book evolution, or `export-contribution` | Read [references/adaptive-iteration.md](references/adaptive-iteration.md) |
 
@@ -105,7 +105,7 @@ pdf-parse-guard compare-reports run_a_summary.json run_b_summary.json -o compare
 ### 4. Rules & Local Profile (`rules`, `init`)
 
 ```bash
-# List all 32 built-in dual-perspective QA rules
+# List all 37 built-in dual-perspective QA rules
 pdf-parse-guard rules --library precheck
 pdf-parse-guard rules --library postcheck --action-class hard_block
 
