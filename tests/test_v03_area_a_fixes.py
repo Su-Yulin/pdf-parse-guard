@@ -14,6 +14,8 @@ from pdf_parse_guard.generalize import derive_preliminary_rule
 from pdf_parse_guard.report import render_check_html
 from pdf_parse_guard.rules.base import build_default_registry
 from pdf_parse_guard.rules.context import PageContext
+from pdf_parse_guard.rules.defects import code_defect_reason
+from pdf_parse_guard.runner import execute_single_engine_run
 
 
 def _make_pdf(path: Path, pages: int = 2) -> Path:
@@ -184,3 +186,113 @@ def test_render_check_html_wraps_bare_amp_and_isolates_intertext() -> None:
     assert ".parsed img{max-width:100%" in html_out
     assert "math-raw-label" in html_out
     assert "<mtable" in html_out and "<mtd" in html_out
+
+
+def test_code_garble_positive_and_negative() -> None:
+    reg = build_default_registry()
+    bad_samples = [
+        "```ruby\n#=[B]| 4-7   #E`=#`\n```",
+        "```ruby\n#|%| 12-3   DoppelDict2 {|| AnswerDict2 {|%}\n```",
+        "```python\n#J[J]18-5  flags_asyncio.py: [H#]asyncio f[J] aiohttp [E3;B[J;H\n```",
+        "```python\n#!/usr/bin/awk{#|#|} Python 3#||||RC4|#|#|#|#|#|\n```",
+    ]
+    for md in bad_samples:
+        hits = [f for f in reg.evaluate(PageContext(page_no=1, parsed_md=md), engine="docling") if f.rule_id == "code_garble"]
+        assert len(hits) == 1 and hits[0].severity == "warn" and hits[0].action_class == "hard_block", md
+
+    assert code_defect_reason("#=[B]| 4-7   #E`=#`", lang="ruby") is not None
+    assert code_defect_reason("A[\"A\"] -->|1| B[\"B\"]", lang="mermaid") is None
+
+    clean_samples = [
+        "```python\ncell[i][j] = max(cell[i-1][j], cell[i][j-1])\n```",
+        "```python\nreturn '{!r:{width}} {}\\n{}'.format(a, b, c)\n```",
+        "```mermaid\nA[\"A\"] -->|1| B[\"B\"]\n```",
+        "```python\n# -------------------\nx = 1\n```",
+    ]
+    for md in clean_samples:
+        hits = [f for f in reg.evaluate(PageContext(page_no=1, parsed_md=md), engine="docling") if f.rule_id == "code_garble"]
+        assert hits == [], md
+
+
+def test_table_row_duplicate_positive_and_negative() -> None:
+    reg = build_default_registry()
+    md_bad = (
+        "| Data Acquisition ... 1 | Data Acquisition ... 1 | Data Acquisition ... 1 | Data Acquisition ... 1 |\n"
+        "|---|---|---|---|\n"
+        "| 1.1 Sensors | 1.2 Types | 1.3 Units | 1.4 Refs |\n"
+    )
+    hits = [f for f in reg.evaluate(PageContext(page_no=1, parsed_md=md_bad), engine="docling") if f.rule_id == "table_row_duplicate"]
+    assert len(hits) == 1 and hits[0].severity == "info" and hits[0].action_class == "review_hint"
+
+    md_bad_cjk = "| 第五部分 控制流程 | 第五部分 控制流程 | 第五部分 控制流程 |\n|---|---|---|\n"
+    hits_cjk = [f for f in reg.evaluate(PageContext(page_no=1, parsed_md=md_bad_cjk), engine="docling") if f.rule_id == "table_row_duplicate"]
+    assert len(hits_cjk) == 1
+
+    # Negative: only 2 repeats, short cells, pure numbers, or numeric ranges
+    md_clean = (
+        "| Name | Col A | Col B | Col C |\n"
+        "|---|---|---|---|\n"
+        "| Two repeats | Header label | Header label | Other |\n"
+        "| Numeric | 498.000000 | 498.000000 | 498.000000 |\n"
+        "| Range | 35°~ 40° | 35°~ 40° | 35°~ 40° |\n"
+        "| Short | N/A | N/A | N/A |\n"
+    )
+    hits_clean = [f for f in reg.evaluate(PageContext(page_no=1, parsed_md=md_clean), engine="docling") if f.rule_id == "table_row_duplicate"]
+    assert hits_clean == []
+
+
+def test_runner_short_stage2_paths_and_deep_path_fallback(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    import subprocess
+    from pypdf.generic import ArrayObject, DecodedStreamObject, DictionaryObject, NameObject, NumberObject
+    import pdf_parse_guard.runner as runner_mod
+
+    # Build a 3-page native PDF with 1 legacy diff-coded page to trigger subset OCR rerun
+    pdf = tmp_path / "long_book_name_for_path_check.pdf"
+    writer = PdfWriter()
+    page = writer.add_blank_page(width=612, height=792)
+    f_helv = writer._add_object(DictionaryObject({NameObject("/Type"): NameObject("/Font"), NameObject("/Subtype"): NameObject("/Type1"), NameObject("/BaseFont"): NameObject("/Helvetica"), NameObject("/Encoding"): NameObject("/WinAnsiEncoding")}))
+    fd = writer._add_object(DictionaryObject({NameObject("/Type"): NameObject("/FontDescriptor"), NameObject("/FontName"): NameObject("/ABCDEF+Sym"), NameObject("/Flags"): NumberObject(4)}))
+    enc = writer._add_object(DictionaryObject({NameObject("/Type"): NameObject("/Encoding"), NameObject("/Differences"): ArrayObject([NumberObject(2), NameObject("/HS11005")])}))
+    sym = DictionaryObject({NameObject("/Type"): NameObject("/Font"), NameObject("/Subtype"): NameObject("/TrueType"), NameObject("/BaseFont"): NameObject("/ABCDEF+Sym"), NameObject("/Encoding"): enc, NameObject("/FontDescriptor"): fd})
+    page[NameObject("/Resources")] = DictionaryObject({NameObject("/Font"): DictionaryObject({NameObject("/F1"): f_helv, NameObject("/M1"): writer._add_object(sym)})})
+    body = b"Hello readable body text for native PDF classification check. " * 2
+    s1 = DecodedStreamObject()
+    s1.set_data(b"BT /F1 12 Tf 40 760 Td (" + body + b") Tj /M1 12 Tf <02> Tj ET")
+    page[NameObject("/Contents")] = writer._add_object(s1)
+    for _ in range(2):
+        p2 = writer.add_blank_page(width=612, height=792)
+        p2[NameObject("/Resources")] = DictionaryObject({NameObject("/Font"): DictionaryObject({NameObject("/F1"): f_helv})})
+        s2 = DecodedStreamObject()
+        s2.set_data(b"BT /F1 12 Tf 40 760 Td (" + body + b") Tj ET")
+        p2[NameObject("/Contents")] = writer._add_object(s2)
+    with pdf.open("wb") as f:
+        writer.write(f)
+
+    seen_cmds: list[list[str]] = []
+
+    def fake_runner(cmd: list[str]) -> subprocess.CompletedProcess[str]:
+        seen_cmds.append(cmd)
+        out_dir = Path(cmd[cmd.index("--output") + 1])
+        out_dir.mkdir(parents=True, exist_ok=True)
+        in_stem = Path(cmd[2]).stem
+        md_body = "Equation bn HS11005 0.\n" if len(seen_cmds) == 1 else "Clean OCR.\n"
+        (out_dir / f"{in_stem}.md").write_text(md_body, encoding="utf-8")
+        return subprocess.CompletedProcess(cmd, 0, stdout="", stderr="")
+
+    # Normal depth: uses short "op" dir and "p.pdf"
+    out_normal = tmp_path / "normal_out"
+    meta = execute_single_engine_run(pdf, engine="docling", out_dir=out_normal, cmd_runner=fake_runner)
+    assert meta["rerun_mode"] == "subset_ocr"
+    assert Path(seen_cmds[1][2]).name == "p.pdf"
+    assert Path(seen_cmds[1][seen_cmds[1].index("--output") + 1]).name == "op"
+    assert meta["ocr_md"] is not None and meta["ocr_md"].endswith("op\\p.md" if runner_mod.os.name == "nt" else "op/p.md")
+
+    # Deep path limit hit: triggers short temp dir fallback + warning
+    seen_cmds.clear()
+    monkeypatch.setattr(runner_mod, "_WIN_SAFE_PATH_LIMIT", 10)
+    monkeypatch.setattr(runner_mod.os, "name", "nt")
+    meta_deep = execute_single_engine_run(pdf, engine="docling", out_dir=tmp_path / "deep_out", cmd_runner=fake_runner)
+    assert meta_deep.get("path_length_fallback") is True
+    assert len(meta_deep["warnings"]) >= 1
+    assert "ppg_op_" in str(meta_deep["ocr_md"])
+

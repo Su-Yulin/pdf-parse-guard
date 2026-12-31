@@ -15,6 +15,13 @@ DEFAULT_RUNAWAY_LEFT_DOT_REPEATS = 3
 FORMULA_SPACED_PROSE_RE = re.compile(r"(?<![A-Za-z\\])(?:[a-z]\s+){4,}[a-z](?![A-Za-z])")
 CODE_HARD_DAMAGE_RE = re.compile(r"&lt;|&gt;|&amp;|\ufffd")
 CODE_SMART_QUOTE_RE = re.compile(r"[“”‘’]")
+_CODE_DIAGRAM_LANGS = frozenset({"mermaid", "dot", "graphviz", "plantuml", "d2"})
+_CODE_STRICT_NOISE = frozenset("#|%{}[]^`;")
+_CODE_STRONG_GARBLE_MARKS = frozenset("#|%`^")
+_CODE_SANDWICH_RE = re.compile(r"[#|%\[\]{}=^;][A-Za-z0-9#|%\[\]{}=^;](?=[#|%\[\]{}=^;])")
+_CODE_HASH_GARBLE_TOK_RE = re.compile(r"#[=|\[\]%]{1,3}[A-Za-z0-9\[\]{}|=`%]{0,4}[|\]`]")
+_CODE_ANSI_FRAG_RE = re.compile(r"\[[A-Z]\d?;[A-Z0-9;\[{]{2,}")
+_CODE_PURE_DIVIDER_RE = re.compile(r"[-_=+*/\\|.#:~<>^]+")
 MATH_META_RE = re.compile(r"\\tag\{[^}]*\}|\\label\{[^}]*\}|\\nonumber")
 MD_TABLE_ROW_RE = re.compile(r"^\s*\|.*\|\s*$")
 MD_SEP_ROW_RE = re.compile(r"^\|?\s*:?-{2,}")
@@ -139,15 +146,45 @@ def table_defect_reason(
     return None
 
 
-def code_defect_reason(text: str) -> str | None:
-    """Element-level code block check for hard corruption (HTML entities or U+FFFD)."""
+def code_garble_reason(text: str, *, lang: str = "") -> str | None:
+    """Detect structural garble collapse inside a code block (e.g. CJK comments destroyed into ASCII noise).
+
+    Skips diagram DSL fences (e.g. Mermaid) and requires strong noise markers so normal
+    array indexing (``a[i][j]``) and format strings (``'{!r:{w}}'``) stay clean.
+    """
+    if (lang or "").strip().lower() in _CODE_DIAGRAM_LANGS:
+        return None
+    for raw_ln in (text or "").splitlines():
+        compact = re.sub(r"\s+", "", raw_ln)
+        if len(compact) < 12 or len(set(compact)) <= 2:
+            continue
+        if _CODE_PURE_DIVIDER_RE.fullmatch(compact):
+            continue
+        noise_chars = [ch for ch in compact if ch in _CODE_STRICT_NOISE]
+        sn = len(noise_chars)
+        distinct = len(set(noise_chars))
+        has_strong = any(ch in _CODE_STRONG_GARBLE_MARKS for ch in noise_chars)
+        ratio = sn / len(compact)
+        if _CODE_ANSI_FRAG_RE.search(compact):
+            return f"garbled code line (ANSI-like fragment): {raw_ln.strip()[:60]}"
+        if distinct >= 2 and _CODE_HASH_GARBLE_TOK_RE.search(compact):
+            return f"garbled code line (hash/symbol collapse): {raw_ln.strip()[:60]}"
+        if has_strong and distinct >= 2 and len(compact) >= 15 and ratio >= 0.32:
+            return f"garbled code line (symbol ratio={ratio:.2f}): {raw_ln.strip()[:60]}"
+        if has_strong and distinct >= 2 and ratio >= 0.22 and len(_CODE_SANDWICH_RE.findall(compact)) >= 4:
+            return f"garbled code line (alternating noise symbols): {raw_ln.strip()[:60]}"
+    return None
+
+
+def code_defect_reason(text: str, *, lang: str = "") -> str | None:
+    """Element-level code block check for hard corruption (HTML entities, U+FFFD, or garble collapse)."""
     t = text or ""
     if not t.strip():
         return None
     m = CODE_HARD_DAMAGE_RE.search(t)
     if m:
         return f"code block contains corrupted token ({m.group(0)})"
-    return None
+    return code_garble_reason(t, lang=lang)
 
 
 __all__ = [
@@ -161,6 +198,7 @@ __all__ = [
     "build_runaway_re",
     "clean_latex_commands",
     "code_defect_reason",
+    "code_garble_reason",
     "formula_defect_reason",
     "has_pua_or_replacement",
     "strip_math_meta",

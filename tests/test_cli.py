@@ -27,7 +27,7 @@ def test_rules_json_outputs_32_items(capsys: pytest.CaptureFixture[str]) -> None
     assert rc == 0
     data = json.loads(capsys.readouterr().out)
     assert isinstance(data, list)
-    assert len(data) == 35
+    assert len(data) == 37
     assert {"rule_id", "scope", "default_severity", "library", "action_class", "engines", "description"} <= set(data[0].keys())
 
 

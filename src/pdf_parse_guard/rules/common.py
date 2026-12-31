@@ -27,6 +27,7 @@ from .defects import (
     RUNAWAY_RE,
     build_runaway_re,
     clean_latex_commands,
+    code_garble_reason,
 )
 
 _REPLACEMENT_RE = re.compile(r"\ufffd")
@@ -474,6 +475,28 @@ def _rule_code_fence(ctx: PageContext, _params: dict[str, Any]) -> list[Finding]
     return findings
 
 
+def _rule_code_garble(ctx: PageContext, _params: dict[str, Any]) -> list[Finding]:
+    """Flag fenced code blocks exhibiting structural ASCII-noise collapse (e.g. broken code enrichment)."""
+    hits: list[str] = []
+    for lang, body in re.findall(r"```([^\n]*)\n([\s\S]*?)```", ctx.parsed_md):
+        reason = code_garble_reason(body, lang=lang)
+        if reason:
+            hits.append(reason)
+    if not hits:
+        return []
+    return [
+        Finding(
+            "code_garble",
+            "Code block garble collapse",
+            WARN,
+            f"{len(hits)} code fence(s) show abnormal symbol/noise collapse (e.g. broken code enrichment).",
+            hits[:3],
+            library=LIBRARY_POSTCHECK,
+            action_class=ACTION_HARD_BLOCK,
+        )
+    ]
+
+
 def _rule_image_missing(ctx: PageContext, _params: dict[str, Any]) -> list[Finding]:
     if not ctx.images_missing:
         return []
@@ -605,6 +628,7 @@ def register_common_rules(registry: RuleRegistry) -> None:
         Rule("ligature_garble", "prose", INFO, "Detect unexpanded typographic ligatures.", _rule_ligature_garble, layer="encoding", library=LIBRARY_POSTCHECK, action_class=ACTION_REVIEW_HINT),
         Rule("broken_words", "prose", WARN, "Detect consecutive 1–2 character fragments.", _rule_broken_words, layer="font_cmap", library=LIBRARY_POSTCHECK, action_class=ACTION_REVIEW_HINT),
         Rule("code_fence", "code", WARN, "Detect unclosed code fences and entity/smart-quote corruption.", _rule_code_fence, layer="serialization", library=LIBRARY_POSTCHECK, action_class=ACTION_HARD_BLOCK),
+        Rule("code_garble", "code", WARN, "Detect structural symbol/noise garble collapse inside code fences.", _rule_code_garble, layer="decoder_loop", library=LIBRARY_POSTCHECK, action_class=ACTION_HARD_BLOCK),
         Rule("image_missing", "page", WARN, "Detect missing referenced image files.", _rule_image_missing, layer="asset_integrity", library=LIBRARY_POSTCHECK, action_class=ACTION_HARD_PAGE),
         Rule("math_fallback", "formula", INFO, "Note LaTeX blocks falling back to raw text in HTML preview.", _rule_math_fallback, layer="serialization", library=LIBRARY_POSTCHECK, action_class=ACTION_REVIEW_HINT),
         Rule("scanned_page", "page", INFO, "Note source PDF pages without a native text layer.", _rule_scanned_page, layer="font_cmap", library=LIBRARY_PRECHECK, action_class=ACTION_REVIEW_HINT),
