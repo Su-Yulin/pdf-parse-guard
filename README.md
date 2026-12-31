@@ -6,7 +6,7 @@
 
 ![Real legacy font leak case: Docling emits HS11005 and shoves inline formulas to the paragraph end](docs/assets/hero_silent_swap_en.png)
 
-When we convert PDFs to Markdown with Docling or MinerU, nothing is worse than a silent green light (even `parse_score = 1.0 / EXCELLENT`) hiding `≠` turned into `HS11005` or `3`, inline math shoved to the paragraph end, or dropped denominators in nested table fractions — especially in **classic multi-edition textbooks with decorative layouts that aid human understanding**, which are precisely one of the most important real-world use cases for PDF parsers.
+When we convert PDFs to Markdown with Docling or MinerU, nothing is worse than a silent green light (even `parse_score = 1.0 / EXCELLENT`) hiding `≠` turned into `HS11005` or `3`, inline math shoved to the paragraph end, or dropped denominators in nested table fractions... Especially in **classic multi-edition textbooks with decorative layouts that aid human understanding**, which are precisely one of the most important real-world use cases for PDF parsers.
 
 `pdf-parse-guard` does not replace your parser (and is unrelated to prompt-injection filters like `pdfguardrail`). With zero heavy model dependencies and negligible overhead, it is not a rigid static script — it is a lightweight, ready-to-use foundation that adapts rules and presets to your actual PDFs, aiming to **leverage ~20% effort in spot-checking and generalization for 80%+ payoff** on common engine presets and silent parsing errors (the current version does not focus on absolute guarantees for zero-tolerance finance or legal tasks, since 100% page-by-page checks defeat the token-saving purpose of converting PDFs to Markdown).
 
