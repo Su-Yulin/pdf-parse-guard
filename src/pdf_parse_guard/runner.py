@@ -6,6 +6,7 @@ Adds zero heavy dependencies: invokes external engine CLIs via ``subprocess.run`
 from __future__ import annotations
 
 import json
+import os
 import subprocess
 import tempfile
 import time
@@ -30,7 +31,14 @@ from .rules.base import build_default_registry, derive_page_action
 from .rules.context import PageContext
 
 VALID_ENGINES = ("docling", "mineru")
+# Docling ``--image-export-mode referenced`` writes ``<stem>_artifacts/image_000000_<64-sha256>.png`` (~85 chars after stem dir).
+_DOCLING_ARTIFACT_TAIL_LEN = 85
+_WIN_SAFE_PATH_LIMIT = 250
 CommandRunner = Callable[[list[str]], subprocess.CompletedProcess[str]]
+
+
+def _projected_docling_artifact_len(out_dir: Path, stem: str) -> int:
+    return len(str(out_dir / f"{stem}_artifacts")) + _DOCLING_ARTIFACT_TAIL_LEN
 
 
 def _default_cmd_runner(cmd: list[str]) -> subprocess.CompletedProcess[str]:
@@ -266,8 +274,16 @@ def execute_single_engine_run(
         "rerun_mode": "none",
         "ocr_error": None,
         "page_action": None,
+        "warnings": [],
         "elapsed_sec": 0.0,
     }
+    if os.name == "nt" and engine == "docling":
+        proj_s1 = _projected_docling_artifact_len(dst, pdf_p.stem)
+        if proj_s1 >= _WIN_SAFE_PATH_LIMIT:
+            meta["warnings"].append(
+                f"Projected Docling artifact path length ({proj_s1}) approaches Windows MAX_PATH (260); "
+                "consider a shorter --output directory or PDF filename."
+            )
 
     if dry_run:
         (dst / "_run_meta.json").write_text(json.dumps(meta, ensure_ascii=False, indent=2), encoding="utf-8")
@@ -334,9 +350,21 @@ def execute_single_engine_run(
                 ocr_proc = runner(ocr_cmd)
             else:
                 meta["rerun_mode"] = "subset_ocr"
-                ocr_out_dir = dst / "ocr_patch"
+                # Short names ("op/" + "p.pdf") prevent Docling referenced sha256 artifacts from hitting Windows MAX_PATH.
+                ocr_out_dir = dst / "op"
+                ocr_stem = "p"
+                if (
+                    os.name == "nt"
+                    and engine == "docling"
+                    and _projected_docling_artifact_len(ocr_out_dir, ocr_stem) >= _WIN_SAFE_PATH_LIMIT
+                ):
+                    ocr_out_dir = Path(tempfile.mkdtemp(prefix="ppg_op_"))
+                    meta["path_length_fallback"] = True
+                    meta["warnings"].append(
+                        f"Stage 2 Docling artifact path would exceed {_WIN_SAFE_PATH_LIMIT} chars; "
+                        f"redirected OCR output to short temp dir: {ocr_out_dir}"
+                    )
                 ocr_out_dir.mkdir(parents=True, exist_ok=True)
-                ocr_stem = f"{pdf_p.stem}_ocr_pages"
                 with tempfile.TemporaryDirectory() as tmp:
                     mini_pdf = Path(tmp) / f"{ocr_stem}.pdf"
                     export_sample_pdf(pdf_p, rerun_pages, mini_pdf)
