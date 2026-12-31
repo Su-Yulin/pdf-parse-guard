@@ -288,11 +288,19 @@ def test_runner_short_stage2_paths_and_deep_path_fallback(tmp_path: Path, monkey
     assert meta["ocr_md"] is not None and meta["ocr_md"].endswith("op\\p.md" if runner_mod.os.name == "nt" else "op/p.md")
 
     # Deep path limit hit: triggers short temp dir fallback + warning
+    import shutil
+
     seen_cmds.clear()
     monkeypatch.setattr(runner_mod, "_WIN_SAFE_PATH_LIMIT", 10)
-    monkeypatch.setattr(runner_mod.os, "name", "nt")
+    monkeypatch.setattr(runner_mod, "_is_windows", lambda: True)
     meta_deep = execute_single_engine_run(pdf, engine="docling", out_dir=tmp_path / "deep_out", cmd_runner=fake_runner)
-    assert meta_deep.get("path_length_fallback") is True
-    assert len(meta_deep["warnings"]) >= 1
-    assert "ppg_op_" in str(meta_deep["ocr_md"])
+    try:
+        assert meta_deep.get("path_length_fallback") is True
+        assert len(meta_deep["warnings"]) >= 1
+        assert "ppg_op_" in str(meta_deep["ocr_md"])
+    finally:
+        if meta_deep.get("ocr_md"):
+            fallback_dir = Path(meta_deep["ocr_md"]).parent
+            if "ppg_op_" in fallback_dir.name:
+                shutil.rmtree(fallback_dir, ignore_errors=True)
 

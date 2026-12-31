@@ -37,6 +37,10 @@ _WIN_SAFE_PATH_LIMIT = 250
 CommandRunner = Callable[[list[str]], subprocess.CompletedProcess[str]]
 
 
+def _is_windows() -> bool:
+    return os.name == "nt"
+
+
 def _projected_docling_artifact_len(out_dir: Path, stem: str) -> int:
     return len(str(out_dir / f"{stem}_artifacts")) + _DOCLING_ARTIFACT_TAIL_LEN
 
@@ -277,7 +281,7 @@ def execute_single_engine_run(
         "warnings": [],
         "elapsed_sec": 0.0,
     }
-    if os.name == "nt" and engine == "docling":
+    if _is_windows() and engine == "docling":
         proj_s1 = _projected_docling_artifact_len(dst, pdf_p.stem)
         if proj_s1 >= _WIN_SAFE_PATH_LIMIT:
             meta["warnings"].append(
@@ -357,7 +361,7 @@ def execute_single_engine_run(
                 ocr_out_dir = dst / "op"
                 ocr_stem = "p"
                 if (
-                    os.name == "nt"
+                    _is_windows()
                     and engine == "docling"
                     and _projected_docling_artifact_len(ocr_out_dir, ocr_stem) >= _WIN_SAFE_PATH_LIMIT
                 ):
