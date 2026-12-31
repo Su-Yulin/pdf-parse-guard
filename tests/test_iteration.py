@@ -9,7 +9,7 @@ from pypdf import PdfWriter
 
 from pdf_parse_guard.cli import main as cli_main
 from pdf_parse_guard.config import load_profile
-from pdf_parse_guard.iteration import init_book_state, load_json_file, record_round
+from pdf_parse_guard.iteration import init_book_state, load_json_file, record_round, resolve_dynamic_targets
 
 
 def _make_pdf(path: Path, pages: int = 30) -> Path:
@@ -198,3 +198,72 @@ def test_iteration_modes_presets_override_and_invalid(tmp_path: Path) -> None:
     saved = load_json_file(state_out)
     assert saved["config_snapshot"]["mode"] == "light"
     assert saved["config_snapshot"]["max_rounds"] == 5
+
+
+def test_dynamic_targets_for_extreme_large_and_small_pdfs(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
+    # 1. Pure target math across sizes
+    bal_cfg = load_profile().resolve_iteration(mode="balanced")
+    huge = resolve_dynamic_targets(1283, bal_cfg)
+    assert huge["raw_required_coverage"] == 65
+    assert huge["coverage_budget"] == 24
+    assert huge["required_coverage"] == 24
+    assert huge["coverage_capped"] is True
+    assert huge["effective_coverage_ratio"] == round(24 / 1283, 4)
+
+    thorough_cfg = load_profile().resolve_iteration(mode="thorough")
+    huge_t = resolve_dynamic_targets(1283, thorough_cfg)
+    assert huge_t["raw_required_coverage"] == 103
+    assert huge_t["required_coverage"] == 60
+    assert huge_t["coverage_capped"] is True
+
+    norm = resolve_dynamic_targets(100, bal_cfg)
+    assert norm["required_coverage"] == 12
+    assert norm["coverage_capped"] is False
+    assert norm["is_small_pdf"] is False
+
+    zero = resolve_dynamic_targets(0, bal_cfg)
+    assert zero["required_coverage"] == 0
+    assert zero["coverage_capped"] is False
+
+    # 2. Huge PDF (1283pp) actually converges in balanced mode at budget cap instead of deadlocking
+    huge_pdf = _make_pdf(tmp_path / "huge.pdf", pages=10)
+    st_huge = init_book_state(huge_pdf, engine="mineru", mode="balanced")
+    st_huge["total_pages"] = 1283
+    p = 1
+    for _ in range(6):
+        record_round(st_huge, [_summary(p + i) for i in range(4)], mode="explore")
+        p += 4
+    assert st_huge["status"] == "CONVERGED"
+    assert st_huge["stop_reason"] == "consecutive_ok_and_budget_capped_coverage"
+    assert st_huge["progress"]["coverage_capped"] is True
+    assert st_huge["progress"]["raw_required_coverage"] == 65
+    assert st_huge["progress"]["required_coverage"] == 24
+
+    # 3. Tiny PDF (2pp): 1 spotless full round converges (no false pool_exhausted)
+    tiny_pdf = _make_pdf(tmp_path / "tiny_clean.pdf", pages=2)
+    st_tiny = init_book_state(tiny_pdf, engine="docling", mode="thorough")
+    record_round(st_tiny, [_summary(1), _summary(2)], mode="explore")
+    assert st_tiny["status"] == "CONVERGED"
+    assert st_tiny["stop_reason"] == "full_pdf_covered_clean"
+    assert st_tiny["progress"]["is_small_pdf"] is True
+    assert st_tiny["progress"]["effective_batch_size"] == 2
+
+    # Tiny PDF (2pp) WITH a real defect still trips pool_exhausted honestly
+    st_tiny_bad = init_book_state(tiny_pdf, engine="docling", mode="balanced")
+    record_round(st_tiny_bad, [_summary(1, ["replacement"]), _summary(2)], mode="explore")
+    assert st_tiny_bad["status"] == "TRIPPED"
+    assert st_tiny_bad["stop_reason"] == "pool_exhausted"
+
+    # 4. CLI prints dynamic target notice for small PDF
+    state_out = tmp_path / "tiny_state.json"
+    assert cli_main(["loop", "init", str(tiny_pdf), "--engine", "mineru", "--mode", "balanced", "--state", str(state_out)]) == 0
+    out_init = capsys.readouterr().out
+    assert "dynamic_targets: required_coverage=2/2" in out_init
+    assert "100% small PDF" in out_init
+
+    # 5. CLI prints budget-capped suffix for huge PDF status
+    st_huge_path = tmp_path / "huge_state.json"
+    st_huge_path.write_text(json.dumps(st_huge), encoding="utf-8")
+    assert cli_main(["loop", "status", "--state", str(st_huge_path), "--ui-lang", "zh"]) == 0
+    out_stat = capsys.readouterr().out
+    assert "预算封顶，原目标 65" in out_stat

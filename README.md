@@ -312,7 +312,7 @@ pytest -v
 | `balanced` (default) | `4` | `2` | `12` / `5%` | `6` | `2` | Everyday balance (smaller batches across more rounds for safer per-round runtimes) |
 | `thorough` | `6` | `3` | `20` / `8%` | `10` | `3` | Strict sign-off for core textbooks and dense layouts |
 
-> Any flat key placed directly under `[iteration]` in your custom TOML (for example `max_rounds = 4`) overrides the selected mode's default.
+> Any flat key placed directly under `[iteration]` in your custom TOML (for example `max_rounds = 4`) overrides the selected mode's default. Targets also adapt automatically at both extremes: on **very large PDFs**, required coverage is capped at `batch_size × max_rounds` and labeled `budget-capped` so convergence stays reachable; on **tiny PDFs** (`total_pages <= batch_size`), covering 100% of pages cleanly in 1 round converges directly instead of tripping `pool_exhausted`.
 
 ## Relevant Upstream Issues
 

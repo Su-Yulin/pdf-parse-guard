@@ -42,6 +42,7 @@ from .iteration import (
     load_book_state,
     load_json_file,
     record_round,
+    resolve_dynamic_targets,
     save_book_state,
 )
 from .probe import (
@@ -156,6 +157,8 @@ def _format_progress_line(state: dict[str, Any], ui_lang: str = "en") -> str:
     if isinstance(prog, dict):
         seen = int(prog.get("seen_pages", len(state.get("seen_pages") or [])))
         req_cov = int(prog.get("required_coverage", 0))
+        raw_req = int(prog.get("raw_required_coverage", req_cov))
+        cov_capped = bool(prog.get("coverage_capped", False))
         streak = int(prog.get("clean_streak", 0))
         req_streak = int(prog.get("required_clean_streak", 0))
         exp = int(prog.get("explore_rounds", 0))
@@ -164,19 +167,21 @@ def _format_progress_line(state: dict[str, Any], ui_lang: str = "en") -> str:
         cfg = state.get("config_snapshot") or {}
         seen = len(state.get("seen_pages") or [])
         total = int(state.get("total_pages", 0))
-        min_pages = int(cfg.get("min_coverage_pages", 12))
-        min_ratio = float(cfg.get("min_coverage_ratio", 0.05))
-        import math
-
-        req_cov = min(total, max(min_pages, math.ceil(total * min_ratio))) if total > 0 else 0
+        dt = resolve_dynamic_targets(total, cfg)
+        req_cov = int(dt["required_coverage"])
+        raw_req = int(dt["raw_required_coverage"])
+        cov_capped = bool(dt["coverage_capped"])
         streak = 0
         req_streak = int(cfg.get("consecutive_ok_rounds", 2))
         exp = sum(1 for r in (state.get("rounds") or []) if r.get("mode") == "explore")
         max_r = int(cfg.get("max_rounds", 8))
+    cap_suffix = ""
+    if cov_capped and raw_req > req_cov:
+        cap_suffix = f"（预算封顶，原目标 {raw_req}）" if ui_lang == "zh" else f" (budget-capped from {raw_req})"
     if ui_lang == "zh":
-        return f"覆盖 {seen}/{req_cov} 页 | 连续达标 {streak}/{req_streak} 轮 | 探索轮次 {exp}/{max_r}"
+        return f"覆盖 {seen}/{req_cov} 页{cap_suffix} | 连续达标 {streak}/{req_streak} 轮 | 探索轮次 {exp}/{max_r}"
     return (
-        f"coverage={seen}/{req_cov} pages | "
+        f"coverage={seen}/{req_cov} pages{cap_suffix} | "
         f"clean_streak={streak}/{req_streak} rounds | "
         f"explore_rounds={exp}/{max_r}"
     )
@@ -560,6 +565,17 @@ def _cmd_iterate_init(args: argparse.Namespace) -> int:
         f"{state['lang']}/{state['layer']}/{state['genre']} | mode={state['config_snapshot'].get('mode', 'balanced')}"
     )
     print(f"  active_preset={state['active_preset'].get('label')}")
+    dt = resolve_dynamic_targets(int(state["total_pages"]), state["config_snapshot"])
+    if dt["coverage_capped"]:
+        print(
+            f"  dynamic_targets: required_coverage={dt['required_coverage']}/{state['total_pages']} "
+            f"(budget-capped from {dt['raw_required_coverage']}; budget={dt['coverage_budget']}pp)"
+        )
+    elif dt["is_small_pdf"]:
+        print(
+            f"  dynamic_targets: required_coverage={dt['required_coverage']}/{state['total_pages']} "
+            f"(100% small PDF; effective_batch={dt['effective_batch_size']})"
+        )
     return 0
 
 

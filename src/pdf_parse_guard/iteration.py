@@ -127,6 +127,7 @@ def init_book_state(
             "batch_size": int(it_cfg.get("batch_size", 6)),
             "random_slots": int(it_cfg.get("random_slots", 1)),
             "consecutive_ok_rounds": int(it_cfg.get("consecutive_ok_rounds", 2)),
+            "preset_consecutive_ok_rounds": int(it_cfg.get("consecutive_ok_rounds", 2)),
             "max_error_warns": int(it_cfg.get("max_error_warns", 0)),
             "min_coverage_pages": int(it_cfg.get("min_coverage_pages", 12)),
             "min_coverage_ratio": float(it_cfg.get("min_coverage_ratio", 0.05)),
@@ -231,13 +232,43 @@ def _extract_pages_from_summaries(
     return raw_pages, page_cat_map, elapsed_total, is_batch_collapsed
 
 
+def resolve_dynamic_targets(total_pages: int, cfg: dict[str, Any]) -> dict[str, Any]:
+    """Compute reachable coverage targets dynamically from PDF length and mode budget.
+
+    - Huge PDFs: caps ``required_coverage`` at ``batch_size * max_rounds`` so clean runs can
+      converge inside the mode budget instead of deadlocking on an unreachable percentage.
+    - Tiny PDFs (``total_pages <= batch_size``): keeps ``required_coverage == total_pages``
+      (100%) and exposes ``effective_batch_size`` / ``is_small_pdf``.
+    """
+    total = max(0, int(total_pages))
+    min_pages = max(1, int(cfg.get("min_coverage_pages", 12)))
+    min_ratio = max(0.0, float(cfg.get("min_coverage_ratio", 0.05)))
+    batch_size = max(1, int(cfg.get("batch_size", 4)))
+    max_rounds = max(1, int(cfg.get("max_rounds", 6)))
+    raw_target = max(min_pages, math.ceil(total * min_ratio)) if total > 0 else 0
+    capped_to_total = min(total, raw_target)
+    budget = batch_size * max_rounds
+    req_cov = min(capped_to_total, budget)
+    coverage_capped = total > 0 and req_cov < capped_to_total
+    eff_ratio = round(req_cov / total, 4) if total > 0 else 0.0
+    eff_batch = min(batch_size, total) if total > 0 else batch_size
+    min_rounds_for_all = math.ceil(total / batch_size) if total > 0 else 1
+    return {
+        "required_coverage": req_cov,
+        "raw_required_coverage": capped_to_total,
+        "coverage_budget": budget,
+        "coverage_capped": coverage_capped,
+        "effective_coverage_ratio": eff_ratio,
+        "effective_batch_size": eff_batch,
+        "min_rounds_for_all": min_rounds_for_all,
+        "is_small_pdf": 0 < total <= batch_size,
+    }
+
+
 def _required_coverage(state: dict[str, Any]) -> int:
     total = int(state.get("total_pages", 0))
     cfg = state.get("config_snapshot") or {}
-    min_pages = int(cfg.get("min_coverage_pages", 12))
-    min_ratio = float(cfg.get("min_coverage_ratio", 0.05))
-    target = max(min_pages, math.ceil(total * min_ratio)) if total > 0 else 0
-    return min(total, target)
+    return int(resolve_dynamic_targets(total, cfg)["required_coverage"])
 
 
 def _update_regression_bank(bank_path: str | Path, state: dict[str, Any]) -> None:
@@ -287,7 +318,10 @@ def evaluate_book_state(state: dict[str, Any]) -> dict[str, Any]:
     max_rounds = max(1, int(cfg.get("max_rounds", 8)))
     stagnation_n = max(1, int(cfg.get("stagnation_rounds", 2)))
     total_pages = int(state.get("total_pages", 0))
-    req_cov = _required_coverage(state)
+    targets = resolve_dynamic_targets(total_pages, cfg)
+    req_cov = int(targets["required_coverage"])
+    preset_consec = cfg.get("preset_consecutive_ok_rounds")
+    consec_explicitly_overridden = preset_consec is not None and int(consec_needed) != int(preset_consec)
 
     rounds = state.get("rounds") or []
     explore_rounds = [r for r in rounds if r.get("mode") == "explore"]
@@ -319,6 +353,12 @@ def evaluate_book_state(state: dict[str, Any]) -> dict[str, Any]:
     state["progress"] = {
         "seen_pages": seen_count,
         "required_coverage": req_cov,
+        "raw_required_coverage": int(targets["raw_required_coverage"]),
+        "coverage_budget": int(targets["coverage_budget"]),
+        "coverage_capped": bool(targets["coverage_capped"]),
+        "effective_coverage_ratio": float(targets["effective_coverage_ratio"]),
+        "effective_batch_size": int(targets["effective_batch_size"]),
+        "is_small_pdf": bool(targets["is_small_pdf"]),
         "clean_streak": streak,
         "required_clean_streak": consec_needed,
         "explore_rounds": len(explore_rounds),
@@ -353,7 +393,25 @@ def evaluate_book_state(state: dict[str, Any]) -> dict[str, Any]:
 
     if streak >= consec_needed and seen_count >= req_cov:
         state["status"] = "CONVERGED"
-        state["stop_reason"] = "consecutive_ok_and_min_coverage"
+        state["stop_reason"] = (
+            "consecutive_ok_and_budget_capped_coverage"
+            if targets["coverage_capped"]
+            else "consecutive_ok_and_min_coverage"
+        )
+        state["last_event"] = "CONVERGED"
+        state["residual_issues"] = []
+        return state
+
+    # Small PDFs covered 100% cleanly within preset budget should converge rather than trip pool_exhausted.
+    if (
+        targets["is_small_pdf"]
+        and seen_count >= total_pages
+        and streak >= 1
+        and not state.get("regression_pages")
+        and not consec_explicitly_overridden
+    ):
+        state["status"] = "CONVERGED"
+        state["stop_reason"] = "full_pdf_covered_clean"
         state["last_event"] = "CONVERGED"
         state["residual_issues"] = []
         return state

@@ -72,7 +72,7 @@ Optional flags: `--mode light|balanced|thorough` (default `balanced`), `--config
 | `balanced` (default) | `4` | `2` | `12` / `5%` | `6` | `2` | Everyday balance |
 | `thorough` | `6` | `3` | `20` / `8%` | `10` | `3` | Strict sign-off for core textbooks |
 
-*(Flat keys under `[iteration]` in your TOML override the chosen mode's defaults.)*
+*(Flat keys under `[iteration]` in your TOML override the chosen mode's defaults. Coverage adapts dynamically at both extremes: very large PDFs cap required coverage at `batch_size * max_rounds` and report `coverage_capped=true`, while tiny PDFs with `total_pages <= batch_size` converge on a single spotless 100% pass.)*
 
 ### Step B: Sample unseen pages with memory
 
