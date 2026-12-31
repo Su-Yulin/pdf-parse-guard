@@ -300,7 +300,7 @@ def execute_single_engine_run(
     md_file = _extract_or_find_markdown(dst, pdf_stem=pdf_p.stem)
     if md_file is not None:
         meta["stage1_md"] = str(md_file)
-    if md_file is not None and plan["strategy"] == "native_with_ocr_fallback":
+    if md_file is not None:
         md_text = md_file.read_text(encoding="utf-8", errors="replace")
         pua_bullet_max = int((gp.probe or {}).get("pua_bullet_max_unique", 2))
         pdf_text, is_landscape, all_blank = _extract_pdf_postcheck_context(pdf_p, max_pages=12)
@@ -324,6 +324,9 @@ def execute_single_engine_run(
         findings = [f.to_dict() for f in build_default_registry().evaluate(ctx, engine=engine, profile=gp)]
         pa = derive_page_action(findings)
         meta["page_action"] = pa
+
+    if md_file is not None and plan["strategy"] == "native_with_ocr_fallback":
+        pa = meta["page_action"]
         total_pages = max(1, int(plan["profile"].get("total_pages", 1)))
         post_ocr: list[int] = []
         if pa["action"] == "ocr_page":

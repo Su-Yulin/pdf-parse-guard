@@ -76,8 +76,8 @@ def _validate_genre_arg(genre: str | None, gp: GuardProfile) -> None:
 def _cmd_init(args: argparse.Namespace) -> int:
     out = write_profile_template(args.out, overwrite=args.force)
     print(f"Created editable profile config: {out}")
-    print(f"Use it with: pdf-parse-guard probe <file.pdf> --engine docling --config \"{out}\"")
-    print(f"         or: pdf-parse-guard probe <file.pdf> --engine mineru --config \"{out}\"")
+    print(f"Use it with: pdf-parse-guard precheck <file.pdf> --engine docling --config \"{out}\"")
+    print(f"         or: pdf-parse-guard precheck <file.pdf> --engine mineru --config \"{out}\"")
     return 0
 
 

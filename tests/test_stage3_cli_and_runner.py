@@ -337,3 +337,30 @@ def test_crop_blocks_cli_renders_png_when_pillow_available(tmp_path: Path, capsy
     out_text = md_out.read_text(encoding="utf-8")
     assert "<!-- fallback: formula contains \\intertext -->" in out_text
     assert good_tex in out_text
+
+
+def test_init_prints_precheck_hint(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
+    prof = tmp_path / "my.toml"
+    assert main(["init", "-o", str(prof)]) == 0
+    out = capsys.readouterr().out
+    assert "pdf-parse-guard precheck " in out
+    assert "pdf-parse-guard probe " not in out
+
+
+def test_run_full_ocr_populates_page_action_without_stage2_rerun(tmp_path: Path) -> None:
+    pdf = _make_blank_pdf(tmp_path / "scan.pdf")
+    out_dir = tmp_path / "full_ocr_out"
+    seen_cmds: list[list[str]] = []
+
+    def fake_runner(cmd: list[str]) -> subprocess.CompletedProcess[str]:
+        seen_cmds.append(cmd)
+        out_dir.mkdir(parents=True, exist_ok=True)
+        (out_dir / "scan.md").write_text("Scanned page with clean text.\n", encoding="utf-8")
+        return subprocess.CompletedProcess(cmd, 0, stdout="", stderr="")
+
+    meta = execute_single_engine_run(pdf, engine="docling", layer="scan", out_dir=out_dir, cmd_runner=fake_runner)
+    assert meta["strategy"] == "full_ocr"
+    assert meta["page_action"] is not None
+    assert meta["page_action"]["action"] in ("pass", "review_hint")
+    assert meta["rerun_mode"] == "none"
+    assert len(seen_cmds) == 1
