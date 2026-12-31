@@ -11,10 +11,10 @@ Parsers often finish silently with all-clear flags (even `parse_score = 1.0 / EX
 `pdf-parse-guard` does not replace your engine (and is unrelated to prompt-injection filters like `pdfguardrail`), has zero heavy model dependencies, and adds negligible overhead. Rather than a static one-off script, it works out of the box while continuously adapting presets and QA rules to your own library. *(A separate repository for cross-engine auto-routing is currently in development.)*
 
 Highlights:
-- **Adaptive closed-loop iteration on your own library**: Pair with any agent harness (DeepSeek Harness, Claude Code, Antigravity, Pi, etc.) for **non-repeating sampling, failing-page regression checks, and guided small-step parameter search** — plus cross-book sampling-priority updates and `extends`-based genre splitting/merging stored in an editable local TOML profile (also manually tunable);
-- **Continuously collected & generalized QA rules**: Ships with **31** general invariant rules distilled from real parsing failures; log new edge cases as candidate rules and consolidate them into reusable root-cause checks with positive/negative tests at a configurable threshold or on demand (governed by [PATCH_LEDGER.md](PATCH_LEDGER.md) with zero book/publisher hardcoding);
-- **Out-of-the-box quality with separated engine presets**: Strictly separate quality-first preset libraries for Docling and MinerU, automatic 4–6 page pre-run spot-checks with side-by-side HTML reports, and minimal image-crop fallback that replaces only confirmed broken blocks without touching healthy equations;
-- **Lightweight & agent-ready**: Install via `pip install pdf-parse-guard` or use the bundled Agent Skill (`skills/pdf-parse-guard/`, with localized progress updates), with structured `--json` outputs and standalone MathML HTML reports.
+- **Adaptive closed-loop iteration & two-stage generalization**: Pair with any agent harness (DeepSeek Harness, Claude Code, Antigravity, Pi, etc.) for **VLM-first per-page rule growth** using dual-perspective libraries (PDF precheck vs. Markdown postcheck), a per-document temporary cache that automatically merges into your local library and clears when each document finishes, plus non-repeating sampling, regression re-checks, and sanitized GitHub contribution exports;
+- **Dual-perspective rule library (32 rules) with action classes**: Explicitly splits **precheck (PDF view)** and **postcheck (Markdown view: bad-page / bad-block / review hints)** while sharing one defect-detection core across QA and fallback cropping; adds source-PDF protocol contradiction detection and coded glyph-leak cross-checks (see [PATCH_LEDGER.md](PATCH_LEDGER.md)) to cut false alarms without hardcoding book or publisher names;
+- **Single-engine open-loop `run` & strictly separated presets**: Keeps Docling and MinerU preset matrices strictly separate and adds a thin single-engine `run` command (`classify -> precheck -> parse -> postcheck bad-page OCR rerun`), with zero cross-engine switching;
+- **Easy local entry point & honest 80/20 positioning**: Beyond catching most silent parsing errors, provides a straightforward local entry point for Docling and MinerU — aiming to **leverage ~20% effort in spot-checking and generalization for 80%+ payoff** on everyday usability and quality (not an absolute guarantee for zero-tolerance finance/legal tasks); install via `pip install pdf-parse-guard` or use the bundled Agent Skill (`skills/pdf-parse-guard/`, with HTML comparison off by default in VLM-driven loops).
 
 ![pdf-parse-guard overview diagram](docs/assets/overview.svg)
 
@@ -28,7 +28,7 @@ Highlights:
     </td>
     <td width="33%" valign="top">
       <a href="#three-operating-modes"><b>02 · Three Operating Modes</b></a><br>
-      <sub>Automated runs · pre-run spot-check gate · one-prompt agent-driven iteration</sub>
+      <sub>Two core workflows · dual-perspective libraries · two-stage generalization & flywheel</sub>
     </td>
     <td width="33%" valign="top">
       <a href="#built-to-be-maintained-and-extended"><b>03 · Maintained & Extensible</b></a><br>
@@ -127,57 +127,36 @@ Some layouts (such as block matrices with auxiliary guide lines added for clarit
 
 ---
 
-## Three Operating Modes
+## Two Core Workflows (v0.3 Dual-Perspective Libraries)
 
-1. **Formal Processing (automated, open loop)**: Automatically detects document type and text-layer health, selects either the built-in presets or your profile iteratively tuned on your local library in Mode 3, runs Docling or MinerU, checks QA invariants, applies minimal fallback crops to confirmed broken blocks, and outputs in each engine's native structure (Markdown alongside images or archive packages) — with negligible extra overhead.
-2. **Pre-Run Spot-Check Gate (automated sampling + browser preview)**: Before parsing a long book, simply ask your agent to spot-check it (or run `sample`). The tool automatically selects the 4–6 riskiest pages by genre priority and font hazards, slices a mini-PDF, and opens a side-by-side HTML visual report directly in the default browser alongside a concise text summary.
-3. **Personalized Iteration (closed-loop backbone + Agent Harness)**:
-   Pair with **Claude Code, Antigravity, Pi**, or similar harnesses to continuously tune presets and rules on your own library (with Docling and MinerU tracks kept strictly separate):
-   - **Non-repeating sampling**: remembers already-seen pages, shifts the scan window each round, and optionally reserves random exploration slots so later rounds actually inspect fresh pages;
-   - **Separate exploration and regression**: unseen pages test generalization while previously failing pages verify fixes without regressing; books converge after consecutive clean rounds with minimum coverage, or trip cleanly on max rounds / exhaustion / stagnation with a residual issue list;
-   - **Guided preset search**: prunes invalid choices during preflight, then steps methodically per engine (MinerU tier ladder; Docling symptom-directed single-variable toggles) with quality strictly ahead of speed;
-   - **Extensible taxonomy & governance**: add, **split, or merge** material types via parent-child inheritance (`extends`) in your local TOML; detect conflicting presets or rules within the same text layer to emit minimal split patches; combine a configurable soft generalization threshold with always-available on-demand audits.
+![pdf-parse-guard v0.3.0 Dual Workflows & Color-Coded Rule Sources](docs/assets/workflows_v03.svg)
+
+`pdf-parse-guard` organizes rules into **precheck (PDF view, blue)** and **postcheck (Markdown view, purple)** and prefers **moving checks left into precheck** whenever feasible to avoid rework. Dashed colored connectors trace where each rule library used in daily parsing gets updated from (both workflows stay strictly single-engine — Docling **or** MinerU, never switching across engines):
+
+1. **Workflow 1 | Daily Full Parsing (open loop, native-PDF-first, zero VLM cost)**
+   `Classify + engine preset parameters` -> **precheck** (route risky pages to OCR; keep most healthy pages native; pure scans go straight to OCR) -> **Docling / MinerU parse** -> **postcheck** (**bad-page checks** trigger same-engine subset OCR rerun; **bad-block checks** trigger `crop-blocks` / `fallback_crop`; **review hints** inform without triggering expensive reruns) -> final Markdown.
+   - Exposed directly via `pdf-parse-guard run --engine docling|mineru` (use `--dry-run` to preview the plan).
+2. **Workflow 2 | VLM-Driven Rule Growth & Two-Stage Generalization (Agentic Harness + third-party VLM by default)**
+   **`sample`** -> **Docling / MinerU parse** -> **VLM side-by-side review** (HTML comparison defaults to **off**, kept only for manual CLI inspection) -> log every issue missed by the formal secondary library (split into PDF / Markdown views) -> **`generalize first`** (verify it catches that page and write into a 2-list **per-document temporary cache** with dedupe + conflict flags) -> repeat *n* rounds -> **`generalize merge`** (dedupe, resolve conflicts conservatively, move pure-PDF rules left to precheck, merge into your local formal dual library, and **clear the temporary cache**).
+   - Ready immediately for full parsing on that document; run `export-contribution` anytime to export a sanitized bundle for GitHub PR/Issue review (community flywheel).
 
 <details>
-<summary><b>Expand architecture & adaptive iteration flowcharts (for curious readers & AI Agents)</b></summary>
+<summary><b>Expand intuitive-to-legacy command map (for curious readers & AI Agents)</b></summary>
 
-#### Diagram 1 | How One Book Stabilizes
+#### Intuitive Commands -> Legacy Aliases -> Purpose (legacy commands remain supported)
 
-```mermaid
-flowchart TD
-    A["Pick a fresh batch of unseen pages"] --> B["Parse and run automated QA"]
-    B --> C{"Real defects on new pages?"}
-    C -- "Yes" --> D["Adjust preset in small steps"]
-    D --> E["Re-check past failing pages"]
-    E --> F{"Max rounds or stalled?"}
-    F -- "Yes" --> G["Stop cleanly, list remaining issues"]
-    F -- "No" --> A
-    C -- "No" --> H{"Clean streak and min coverage met?"}
-    H -- "Yes" --> I["Book passes, save anchors"]
-    H -- "No" --> A
-```
-
-#### Diagram 2 | How Your Library Evolves Across Books
-
-```mermaid
-flowchart TD
-    M["Aggregate local book records"] --> P["Which page types fail most?"]
-    M --> T["Do similar books conflict?"]
-    M --> R["Are one-off rules piling up?"]
-    P --> P1["Sample high-risk types first"]
-    T --> T1["Split subtype, write only diffs"]
-    R --> R1["Remind at threshold or audit now"]
-```
-
-#### Concept -> Command -> Source Quick Map
-
-| Action (plain language) | Command | Public module (`src/pdf_parse_guard/`) | Local artifact (uncommitted) |
+| Action | Primary Command | Legacy Alias | Input -> Output |
 | --- | --- | --- | --- |
-| Pick unseen pages (exclude seen, shift window, random slots) | `sample --state` | `probe.py` | Sample manifest `sample.json`, mini-PDF |
-| Track book state, split explore/regression, converge or trip | `iterate init / record / status` | `iteration.py` | `state.json`, per-engine `*_bank.json` |
-| Take small directed preset steps (quality before speed) | `iterate search` | `search.py` | Candidate preset & TOML snippet |
-| Re-rank sampling priorities or split/merge subtypes in same layer | `evolve priorities` / `evolve taxonomy` | `evolution.py` + `taxonomy.py` + `config.py` | Personal TOML overrides (`extends`) |
-| Manage rule lifecycle, soft threshold, and on-demand audits | `rules` / `evolve govern --now` | `rules/` + `evolution.py` + `PATCH_LEDGER.md` | Optional local `candidate_rules` JSON |
+| Classify / Precheck | `classify` / `precheck` | `probe` | `PDF -> genre + preset + precheck OCR candidates` |
+| Single-engine parse + OCR rerun | `run --engine ...` | *(new)* | `PDF -> precheck -> parse -> subset OCR rerun` |
+| Pick risky / unseen pages | `sample` | `sample` | `PDF (+ state) -> page manifest + mini-PDF` |
+| Postcheck (bad-page / bad-block / hints) | `postcheck` | `check` | `MD (+ PDF) -> page_actions + findings (HTML off by default)` |
+| Crop confirmed broken blocks | `crop-blocks` | *(new CLI)* | `MD + bbox JSON + PDF -> PNG crop replacements` |
+| Compare multiple postcheck reports (no VLM) | `compare-reports` | `compare` | `2+ JSON summaries -> side-by-side Markdown table` |
+| Book ledger / auxiliary tuning | `loop` / `param-tune` | `iterate` / `iterate search` | `seen pages, stop status & preset tuning hints` |
+| Preliminary / secondary generalization | `generalize first` / `merge` | *(new)* | `page issues -> per-doc cache (2 lists) -> formal dual library (cache cleared)` |
+| Cross-book maintenance | `maintain sampling-priorities / genres / rules` | `evolve priorities / taxonomy / govern` | `multi-book states -> priority order / genre splits / rule health` |
+| Sanitized community export (flywheel) | `export-contribution` | *(new)* | `local rules/genres -> redacted GitHub PR/Issue bundle` |
 
 </details>
 
@@ -198,7 +177,7 @@ flowchart TD
 
 ## Built-in Presets (Docling and MinerU Strictly Separated)
 
-`pdf-parse-guard` **does not auto-route across engines**. Always pass `--engine docling` or `--engine mineru` to `probe` because their parameter spaces are completely different.
+`pdf-parse-guard` **does not auto-route across engines**. Always pass `--engine docling` or `--engine mineru` to `precheck` / `run` (legacy `probe` also works) because their parameter spaces are completely different.
 
 ### Docling Presets (`languages x layers x genres`)
 
@@ -270,7 +249,7 @@ pdf-parse-guard check path/to/parsed.md --pdf sample.pdf --engine mineru --lang 
 #### Full CLI Reference
 
 ```bash
-# List all 31 built-in QA rules
+# List all 32 built-in dual-perspective QA rules (supports --library and --action-class)
 pdf-parse-guard rules
 
 # Generate your own editable TOML profile
@@ -303,10 +282,21 @@ pdf-parse-guard iterate record --state book_state.json --sample round_sample.jso
 # 4. Get next guided parameter trial (--optimize-speed probes one faster step after 0 WARN)
 pdf-parse-guard iterate search --state book_state.json
 
-# 5. Cross-book evolution: sampling priority feedback, taxonomy split/merge, and on-demand governance
-pdf-parse-guard evolve priorities ./states/ --engine mineru --write-config my_profile.toml
-pdf-parse-guard evolve taxonomy ./states/ --engine mineru
-pdf-parse-guard evolve govern ./states/ --now
+# --- v0.3 intuitive commands (legacy probe / check / iterate / evolve remain supported) ---
+# Thin single-engine run (add --dry-run to preview plan; never switches engines)
+pdf-parse-guard run path/to/book.pdf --engine docling -o ./out --dry-run
+
+# Precheck & postcheck (HTML report defaults to off in VLM-driven loops; consume page_actions JSON)
+pdf-parse-guard precheck path/to/book.pdf --engine mineru
+pdf-parse-guard postcheck path/to/parsed.md --pdf sample.pdf --engine mineru -o post_summary.json
+
+# Two-stage dual-perspective generalization: per-page cache -> book-end merge & clear
+pdf-parse-guard generalize first --cache book_cache.json --issues page_issues.json --secondary local_rules.json --engine docling
+pdf-parse-guard generalize merge --cache book_cache.json --secondary local_rules.json --book-id book_1 --toml-out local_rules.toml
+
+# Cross-book maintenance & sanitized community flywheel export
+pdf-parse-guard maintain sampling-priorities ./states/ --engine mineru --write-config my_profile.toml
+pdf-parse-guard export-contribution --secondary local_rules.json --profile my_profile.toml -o contrib.json --md-out pr_body.md
 
 # Optional: run engineering regression tests
 pytest -v
@@ -339,10 +329,15 @@ pytest -v
 - **Anonymized Docling `replace_broken_text_layer` A/B Report**: [benchmarks/experiments/docling_replace_broken_ab.md](benchmarks/experiments/docling_replace_broken_ab.md) (also confirms healthy native PDFs must stay on `do_ocr=False`, as `FULL_PAGE` was **48% slower** on the healthy control).
 - **Methodology & 52-sample Census**: [benchmarks/README.md](benchmarks/README.md) (strictly separates synthetic regression tests from real-world stats: `fallback_crop` `auto` flagged 27 true defects with **0 false-positive crops** on healthy large formulas).
 - **v0.2 Anonymized Multi-Round Validation**: 290-PDF preflight sweep (288/290 OK, ~30% broken text layers) plus separate MinerU and Docling multi-round runs validating unseen-round defect discovery, escalation + regression convergence, circuit-breaker tripping, and layer-aware taxonomy split detection; see [benchmarks/README.md](benchmarks/README.md) (distinct from the 64 synthetic `pytest` regression tests).
+- **v0.3 Source-PDF Protocol Audit & Offline Re-Audit (Anonymized)**:
+  - Audited on 290 local PDFs (288 OK): keeping the 14-family font regex (63 hits), the new ISO contradiction precheck hit **6 genuine math/symbol books (+4 unique, 2 `native -> broken` flips, 0 normal-body false alarms)**; coded legacy `/Differences` (16 hits) stays warning/sampling-weighted while postcheck `legacy_glyph_leak` cross-checks literal leaks without falsely flipping diagram fonts such as `LCIRCLE10`.
+  - Re-audited across **704** saved real `.md` outputs: `page_actions` cleanly separated `pass` (444), `review_hint` (203), `crop_block` (34), and `ocr_page` (23); unifying `runaway` (`20 -> 10`) added **0 new false alarms** and downgrading smart quotes in `code_damage` cleared **3 false warnings**.
+  - Engineering regression suite (synthetic, not a real-world accuracy benchmark): **`100 pytest passed`**.
 - **EN / DE / ZH Open-License Demo Sources**: [benchmarks/public_demos/README.md](benchmarks/public_demos/README.md).
 
 ## Known Limitations & Downstream Defense Patch
 
+0. **80/20 Positioning (no absolute quality guarantee)**: Designed to leverage ~20% effort in spot-checking and generalization for 80%+ payoff on everyday parsing quality and usability. Do **not** rely on it alone for zero-tolerance finance or legal tasks — 100% page-by-page verification defeats the token-saving purpose of converting PDFs to Markdown.
 1. **Docling flattened inline math (detected, not auto-fixed)**: Operators such as `∫`, `∑`, `∏`, and `√` may remain as plain Unicode outside `$...$`. The `inline_math_flattened` rule emits a `WARN` for review, but does not rewrite LaTeX automatically. *(By contrast, displaced inline math pulled to paragraph end on legacy font pages was resolved in our A/B test when routing `layer=broken` to `OcrMode.FULL_PAGE`.)*
 2. **Subtle OCR confusions under `FULL_PAGE`**: Even after missing-`/ToUnicode` remaps are fixed, OCR can still confuse look-alike characters (e.g., subscript `0` vs letter `o`).
 3. **Heuristic genre/language detection**: Sample-based guesses are overridable via `--lang`, `--genre`, or your TOML profile.
@@ -361,5 +356,6 @@ Pair parser-side guardrails with a 4-tier defense rule on the **consuming side**
 
 ## Contributing & License
 
+- **Community flywheel**: Users iterate safely inside local profiles and local secondary libraries; run `pdf-parse-guard export-contribution` to produce a sanitized PR/Issue bundle (strips book titles, paths, and copyrighted text) for review and inclusion into the shared defaults.
 - Want to add a generalized QA rule, share hardware-specific presets, or report a new silent-failure case? See [CONTRIBUTING.md](CONTRIBUTING.md) ([中文指南](CONTRIBUTING.zh-CN.md)) and [PATCH_LEDGER.md](PATCH_LEDGER.md).
 - Licensed under [MIT](LICENSE).

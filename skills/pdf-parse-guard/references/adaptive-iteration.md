@@ -1,6 +1,9 @@
-# Adaptive Iteration & Cross-Book Evolution (`v0.2.3`)
+# Adaptive Iteration, Two-Stage Generalization & Maintenance (`v0.3.0`)
 
-Use this reference when tuning presets and rules across multiple rounds or multiple books. Always keep **Docling** and **MinerU** tracks strictly separate (separate `--engine`, state directories, and `*_bank.json` files).
+> **v0.3 quick aliases**: All legacy commands below remain supported. New primary names: `precheck`/`classify` (`probe`), `postcheck` (`check`), `compare-reports` (`compare`), `loop` (`iterate`), `param-tune` (`iterate search`), `maintain sampling-priorities / genres / rules` (`evolve priorities / taxonomy / govern`), plus new `run`, `crop-blocks`, `generalize first / merge`, and `export-contribution`.
+> In VLM-driven loops, keep `--html` **off** by default and consume `page_actions` JSON directly.
+
+Use this reference when tuning presets and growing rules across multiple rounds or multiple books. Always keep **Docling** and **MinerU** tracks strictly separate (separate `--engine`, state directories, and `*_bank.json` files).
 
 ---
 

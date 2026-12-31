@@ -4,8 +4,8 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "pdf-parse-guard"
-version = "0.2.3"
-description = "Lightweight preflight font probe, invariant QA rules, and element-level crop fallback for PDF parsers (Docling, MinerU, and others)."
+version = "0.3.0"
+description = "Catch silent PDF parsing errors in Docling and MinerU with dual-perspective precheck/postcheck libraries, single-engine OCR rerun, minimal crop fallback, and two-stage VLM-driven rule generalization."
 readme = "README.md"
 license = "MIT"
 license-files = ["LICENSE"]

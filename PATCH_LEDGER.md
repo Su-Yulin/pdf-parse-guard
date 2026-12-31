@@ -10,6 +10,13 @@ This ledger tracks every heuristic and invariant rule in `pdf-parse-guard` so fi
 - **Soft threshold + on-demand trigger**: When `candidate` rules reach `[governance].generalize_threshold` (default `3`, configurable; `0` disables automatic reminders), pause adding new one-off rules and refactor to a root-cause invariant. You can also trigger consolidation at any time with `pdf-parse-guard evolve govern --now`.
 - Every rule PR must include at least one positive (failing) and one negative (healthy, must not false-positive) test case.
 
+### Evidence / Generalization Tiers (L1–L4)
+When designing or revising a rule — especially for legal-ASCII silent swaps (e.g., `≠ -> 3`, `≠ -> HS11005`) — prefer the highest reliable tier:
+- **L1 (`output_heuristic`)**: Local regex/word-list checks on exported Markdown only (highest whack-a-mole risk).
+- **L2 (`output_invariant`)**: Structural conservation, grid geometry, or Unicode category invariants on exported Markdown (e.g., `formula_swallows_prose` 3-gram overlap, HTML grid checks, `Co`/`Cc`).
+- **L3 (`pdf_protocol`)**: Source PDF dictionary/encoding/draw-stream invariants and source-to-output cross-checks (e.g., `umlaut_gap` ground-truth word check, ISO `Symbolic` + Latin encoding contradiction, `legacy_glyph_leak` `/Differences` intersection). **Must include a single-variable counterfactual control test** (e.g., identical PDF with only `/ToUnicode` restored).
+- **L4 (`visual_fallback`)**: Honest boundary for silent corruptions that cannot be proven from PDF metadata alone (e.g., `Nonsymbolic` fonts lying about Greek glyphs like `λ -> l`). Route these to visual spot-check / external VLM review / `fallback_crop` rather than loosening L3 rules into high false positives.
+
 ## Initial Generalized Rules (v0.1.0 Baseline)
 
 | Date | Root-Cause Layer | Symptom | Generalized Rule / Mechanism | Status |
@@ -44,3 +51,19 @@ This ledger tracks every heuristic and invariant rule in `pdf-parse-guard` so fi
 | 2026-12-27 | Empty page / English / HTML table | Pure blank separator pages, `"and is called"`, and grouped `colspan` headers false-positived | `cli.py` + `context.py` (`_is_pdf_blank` using `bytes(bm.buffer)`); dropped `and/or + is/are` heuristic; `html_table.py` exempts grouped `colspan >= 2` headers above populated rows | Active |
 | 2026-12-27 | MinerU preset | Broken-layer Chinese code book hit `U+FFFD` on `basic/ocr` and converged on `standard/ocr` | `quality_first.toml`: add `[mineru.broken_genres.code_book]` (`tier = "standard"`, `disable_image_analysis = false`) | Active |
 | 2026-12-27 | Governance | `evolve govern` caught candidate count & cross-book conflicts, but missed universally noisy `active` rules | `evolution.py` (`high_fp_rules`: `hits >= 3` & `fp_rate >= fp_conflict_high`); added anti-whack-a-mole & offline re-audit gates to `PATCH_LEDGER.md` and `CONTRIBUTING*.md` | Active |
+
+## Source-PDF Protocol Invariants & Cross-Checks (Post-v0.2.3)
+
+| Date | Tier | Root-Cause Layer | Symptom | Generalized Fix / Guardrail | Status |
+| --- | --- | --- | --- | --- | --- |
+| 2026-12-30 | L3 | PDF font / encoding | Unlisted non-Standard-14 simple fonts with `Symbolic` (`Flags & 4`) + `!Nonsymbolic` + predefined Latin encoding, no `/Differences`, and no `/ToUnicode` silently swap symbols while keeping `parse_score=1.0` | `probe.py`: keep `PROPRIETARY_MATH_FONT_RE` fallback and add ISO 32000-1 contradiction check (requiring drawn visible non-whitespace bytes; fail closed on stream errors or ambiguous `/BaseFont`). Enters `broken_page_ratio`, `ocr_candidate_pages`, and `sample` `font_hazard` priority. Audited on 288/290 library PDFs: 6/6 real math/symbol fonts (4 new beyond regex, 2 `native -> broken` flips), 0 normal-text FPs. | Active |
+| 2026-12-30 | L3 | PDF `/Differences` CMap | Fonts missing `/ToUnicode` with coded legacy `/Differences` glyph names (e.g., `HS11005`, `H17039`) leak literal glyph IDs under `docling-parse` (`parse_score=1.0`) | `probe.py` emits `font_warnings` + `sample` `font_hazard` priority (**without** forcing full-book `broken`, avoiding false flips on diagram fonts like `LCIRCLE10`). `cli.py` now wires `aggregate_pdf_page_meta` into `check --pdf` (`font_stats`/`annot_stats`), and `rules/common.py` adds `legacy_glyph_leak` (case-sensitive word-boundary intersection of drawn unmapped coded glyph names vs Markdown; added to `SEVERE_RULE_IDS`). | Active |
+| 2026-12-30 | L4 | Protocol blind spot | `Nonsymbolic` (`Flags & 32`) + `/WinAnsiEncoding` + missing `/ToUnicode` fonts (e.g., `λ -> l`) cannot be distinguished from healthy body fonts via `Flags` | Explicitly **not** flagged by L3 `probe`: offline audit hit 102/288 PDFs (including 58 books with `ArialMT`/`Calibri`/`TimesNewRoman`). Left honestly to visual/VLM spot-check. | Documented |
+
+## Dual-Perspective Architecture & Two-Stage Generalization (v0.3.0)
+
+| Date | Tier | Root-Cause Layer | Symptom | Generalized Fix / Guardrail | Status |
+| --- | --- | --- | --- | --- | --- |
+| 2026-12-31 | L2/L3 | Shared defects & action classes | Rules scattered across `probe.py`, `rules/`, and `fallback_crop.py` (`runaway` 20 vs 10; smart quotes in code comments caused false `WARN` / crop risk) | `rules/defects.py` unifies defect detection across QA and `fallback_crop`; `Rule`/`Finding` gain `library` (`precheck`/`postcheck`) and `action_class` (`hard_page`/`hard_block`/`review_hint`); `derive_page_action()` outputs `ocr_page`/`crop_block`/`review_hint`/`pass`. Offline re-audit (704 `.md`): 0 new `runaway` hits, 3 smart-quote false alarms downgraded to `info/review_hint`. | Active |
+| 2026-12-31 | L3 | Two-stage generalization | Specific page issues discovered by VLM needed structured preliminary generalization without mutating bundled defaults | `generalize.py`: `generalize first` writes verified rules into a 2-list per-book cache (dedupe + conflict flags, body-font protection); `generalize merge` moves pure-PDF rules left to `precheck`, merges into user-local secondary dual library, and clears the per-book cache. | Active |
+| 2026-12-31 | — | Single-engine runner & flywheel | Open-loop bad-page OCR rerun lived only in external prototype; no sanitized path for community PRs | `runner.py` (`run --engine docling|mineru`, `--dry-run`, zero new heavy deps); `contribute.py` (`export-contribution` strips book titles, paths, and `.pdf` filenames); intuitive CLI aliases keeping legacy commands compatible; `iteration.py` adds `guard_version`/`guard_commit`. | Active |

@@ -11,10 +11,10 @@
 `pdf-parse-guard` 不替代原引擎（与防注入工具 `pdfguardrail` 无关），核心零重型依赖、几乎不增加额外耗时；它不是写死的静态规则脚本，而是**开箱即用、又能在你的本地书库上越用越准的质检与调优底座**。*(跨引擎自动路由的第二个仓库正在另行开发中。)*
 
 核心亮点：
-- **持续迭代，越跑越贴合你的书库**：配合任意 Agent 工具（DeepSeek Harness、Claude Code、Antigravity、Pi 等），支持**不重复抽样、旧错页回归防退化、小步定向调参**，并可跨书按命中率重排抽样顺序、通过继承（`extends`）拆分或合并材料子类型——全部落盘在个人 TOML 配置中，也可手动调参；
-- **质检规则可持续收集与泛化沉淀**：内置 **31 条**源自真实解析案例的通用规则，遇到新异常可先沉淀为候选规则，达到阈值或随时一键触发盘点后按根因层归纳成可复用规则并配齐正反例测试（见 [PATCH_LEDGER.md](PATCH_LEDGER.md)），不靠硬编码书名或出版社堆补丁；
-- **开箱即用，两套引擎预设严格分开**：Docling 与 MinerU 各自独立维护质量优先预设矩阵；整书开跑前自动挑出最容易出错的 4–6 页生成左右对照网页，确凿坏块支持最小范围高清原图保底、不误伤健康公式；
-- **轻量即装，原生适配 Agent 工作流**：支持 `pip install pdf-parse-guard` 与标准 Agent Skill（`skills/pdf-parse-guard/`，含中英文进度播报），全线输出结构化 JSON 与单文件 HTML 对照报告。
+- **持续迭代，越跑越贴合你的资料库**：配合任意 Agent 工具（DeepSeek Harness、Claude Code、Antigravity、Pi 等），支持**双视角（原件 PDF / 输出 Markdown）两级泛化**（每份资料先攒临时缓存，收集结束立刻二次泛化并入正式双库并清缓存）、**不重复抽样、旧错页回归防退化、辅助参数微调**，并可导出脱敏贡献包回流 GitHub 社区飞轮；
+- **双视角规则库（32 条）与动作分级**：彻底拆开 **预检规则库（PDF 视角）** 与 **后检规则库（Markdown 视角：坏页检查 / 坏块检查 / 低置信线索）**，并共用一份底层坏块判据；新增源 PDF 协议级自相矛盾探测与遗留字形名泄漏交叉对账（见 [PATCH_LEDGER.md](PATCH_LEDGER.md)），降低误报且不靠硬编码书名或出版社堆补丁；
+- **同引擎开环补跑 + 预设严格分开**：Docling 与 MinerU 各自独立维护质量优先预设矩阵；新增极薄单引擎 `run` 入口，实现“材料归类 + 选引擎预设参数 → 预检分流 → 原生快跑 → 后检坏页单页重跑 OCR → 坏块裁图”，不跨引擎切换；
+- **易用入口与 80/20 实用定位**：除了扫掉大部分静默解析错误，也为本地使用 Docling、MinerU 等工具提供了一个开箱即用的入口，**用约两成抽检与泛化精力撬动八成以上的常见使用与质检收益**（不提供财务/法务级绝对质量保证）；支持 `pip install pdf-parse-guard` 与标准 Agent Skill（`skills/pdf-parse-guard/`，默认关闭 HTML 对照供第三方 VLM 审稿）。
 
 ![pdf-parse-guard 全景示意图](docs/assets/overview.zh-CN.svg)
 
@@ -28,7 +28,7 @@
     </td>
     <td width="33%" valign="top">
       <a href="#三种运行模式"><b>02 · 三种运行模式</b></a><br>
-      <sub>全自动正式处理 · 跑前抽检把关 · 配合 Agent 一句话持续迭代</sub>
+      <sub>两条核心流水线 · 双视角规则库 · 两级泛化与飞轮</sub>
     </td>
     <td width="33%" valign="top">
       <a href="#为什么好维护也好扩展"><b>03 · 维护与扩展</b></a><br>
@@ -127,59 +127,36 @@
 
 ---
 
-## 三种运行模式
+## 两条核心工作流（v0.3 双视角规则库）
 
-1. **正式处理模式（全自动，开环）**
-   全程自动完成，无需手动调参：自动判定材料类型与文本层状态 → 匹配内置预设（或第 3 种模式里根据本地资料库自动迭代后的预设）→ 交给 Docling 或 MinerU 解析 → 自动查错并对确凿坏块做最小范围原图截图保底 → 按各自引擎结构输出结果（Markdown 及配套图片/压缩包）。额外耗时几乎感知不到。
-2. **跑前抽检把关模式（自动抽样 + 自动弹开对照页）**
-   开跑一本几百页的大部头之前，只需对 Agent 说一句 `“抽检某书”`（或执行一条 `sample` 命令），工具就会自动按材料类型与字体风险挑出最容易翻车的 4–6 页并切出小 PDF；跑完这几页后自动生成左右对照网页并**在默认浏览器中自动打开**，同时输出文字总结，方便最后确认一遍。
-3. **个性化迭代模式（闭环底座 + Agent 一句话驱动）**
-   配合任意 Agent Harness（如 **Claude Code、Antigravity、Pi** 等），在默认预设之上持续针对本地书库收敛调优（Docling 与 MinerU 两条轨道各自独立记账，不混用）：
-   - **不再原地打转的抽样**：自动记住已测页、每轮错开扫描窗口并可预留随机探索名额，真正覆盖到新页面；
-   - **探索与回归分离**：新页用于检验泛化，旧出错页用于复检修复不退化；连续多轮新页达标且达到最低覆盖即判定收敛，遇超轮次、页池抽完或停滞则自动熔断并留下残余清单；
-   - **有方向的预设微调**：体检阶段先筛掉明显无效的组合，再按引擎各自的参数结构做小步试探（MinerU 逐级升/降档，Docling 按病灶单变量对照），质量严格优先于速度；
-   - **可生长的分类与规则**：允许在个人配置里按父子继承（`extends`）新增、**分裂或合并**材料类型；当同一文本层内不同书的预设或规则误报出现冲突时，系统会给出最小分裂补丁；规则泛化提醒阈值可配置，也支持随时手动触发盘点。
+![pdf-parse-guard v0.3.0 两条核心流程与彩色规则库来源对照](docs/assets/workflows_v03.zh-CN.svg)
+
+工具围绕 **“预检规则库（PDF 原件视角，蓝）”** 与 **“后检规则库（Markdown 输出视角，紫）”** 组织，并坚持 **“能左移到预检的尽量左移”** 以减少后检返工。图中彩色虚线直观标出日常全文解析里各规则库的更新源头（均严格保持单引擎 Docling **或** MinerU，不做跨引擎切换）：
+
+1. **流程 1｜日常全文解析（开环，原生 PDF 优先，零 VLM 成本）**
+   `材料归类 + 选引擎预设参数` → **预检**（可疑页改走 OCR，绝大多数正常页走原生；纯扫描件直接全书 OCR）→ **Docling / MinerU 解析** → **后检**（**坏页检查**触发同引擎单页重跑 OCR；**坏块检查**触发 `crop-blocks` / `fallback_crop` 原图兜底；**低置信线索**仅提示不返工）→ 输出最终 Markdown。
+   - 可直接通过内置单引擎入口 `pdf-parse-guard run` 执行（`--dry-run` 可先看执行计划），无需跨引擎路由仓。
+2. **流程 2｜VLM 驱动的规则生长与两级泛化（默认由 Agentic Harness + 第三方 VLM 参与）**
+   **挑抽检页（`sample`）** → **Docling / MinerU 解析** → **VLM 左右对比审稿（默认关闭 HTML 对照网页，仅保留给传统 CLI 人工介入）** → 逐页记录未能被【二次泛化库】捕获的具体问题（拆 PDF / Markdown 两视角）→ **初步泛化（`generalize first`）** 并回验本页可捕获，写入 **【每份资料初步泛化缓存（2 份临时缓存，只去重与标冲突）】** → 循环 *n* 轮直至问题全被捕获 → **二次泛化（`generalize merge`）**（比对原库、去重、消解冲突、能左移预检的尽量左移）→ 并入本地 **【二次泛化库（正式双库）】** 并 **清空临时缓存**。
+   - 每份资料完成后即可立刻用新规则跑全文；如想回馈社区，用 `export-contribution` 导出剥离书名、路径与版权内容的脱敏包，经 GitHub PR / Issue 提交审核后合入主仓，形成飞轮。
 
 <details>
-<summary><b>展开看工程结构与迭代机制流程图（供感兴趣的读者与 Agent 详查）</b></summary>
+<summary><b>展开看新旧命令对照表（供感兴趣的读者与 Agent 详查）</b></summary>
 
-#### 图 1｜单本书怎么“越调越稳”
+#### 新直观命令 ↔ 兼容旧名 ↔ 职责速查（旧名全部保留可用）
 
-```mermaid
-flowchart TD
-    A["挑一批没查过的新页"] --> B["解析并自动查错"]
-    B --> C{"新页有真损坏?"}
-    C -- "有" --> D["小步调整参数"]
-    D --> E["重查旧出错页，防改坏"]
-    E --> F{"超轮次或连续改不动?"}
-    F -- "是" --> G["及时停机，列出遗留问题"]
-    F -- "否" --> A
-    C -- "没有" --> H{"连续多轮达标且抽够页数?"}
-    H -- "是" --> I["本书过关，留样存档"]
-    H -- "否" --> A
-```
-
-#### 图 2｜多本书攒下来，怎么“自己进化”
-
-```mermaid
-flowchart TD
-    M["汇总多本书的本地记录"] --> P["哪类页最爱翻车?"]
-    M --> T["同类书参数或规则打架?"]
-    M --> R["零散新规则越攒越多?"]
-    P --> P1["把高危页排到前面抽"]
-    T --> T1["拆出子类型，只写差异项"]
-    R --> R1["按阈值提醒或随时一键泛化"]
-```
-
-#### 原理 → 命令 → 源码速查（供开发者与 Agent 定位）
-
-| 动作（人话） | 对应命令 | 开源仓模块（`src/pdf_parse_guard/`） | 本地产物（不入库） |
+| 动作（中文固定叫法） | 推荐新命令 | 兼容旧名 | 吃什么 → 吐什么 |
 | --- | --- | --- | --- |
-| 挑没查过的新页（排重 + 偏移窗口 + 随机名额） | `sample --state` | `probe.py` | 抽样清单 `sample.json`、小 PDF |
-| 单书记账、分离探索/回归、判收敛与熔断 | `iterate init / record / status` | `iteration.py` | 单书 `state.json`、分引擎 `*_bank.json` |
-| 定向小步调参（质量优先于速度） | `iterate search` | `search.py` | 候选预设与 TOML 片段 |
-| 按命中率调抽样顺序 / 同层冲突分裂或合并子类型 | `evolve priorities` / `evolve taxonomy` | `evolution.py` + `taxonomy.py` + `config.py` | 个人 TOML 覆盖（含 `extends`） |
-| 规则生命周期管理、软阈值提醒与随时一键泛化 | `rules` / `evolve govern --now` | `rules/` + `evolution.py` + `PATCH_LEDGER.md` | 可选本地 `candidate_rules` JSON |
+| 材料归类 + 选引擎预设参数 / 预检 | `precheck` / `classify` | `probe` | `PDF → 类别 + 预设 + 预检 OCR 可疑页` |
+| 同引擎解析与坏页补跑 | `run --engine ...` | *(新增)* | `PDF → 预检分流 → 快跑 → 坏页子集 OCR 重跑` |
+| 挑抽检页 | `sample` | `sample` | `PDF (+ 账本) → 高危/未测页 + 小 PDF` |
+| 后检（坏页 / 坏块 / 低置信线索） | `postcheck` | `check` | `MD (+ PDF) → page_actions + 告警（HTML 默认关）` |
+| 坏块裁图 | `crop-blocks` | *(新增 CLI)* | `MD + 坐标 JSON + PDF → 坏块换原图 PNG` |
+| 对比多份后检报告（纯拼表，不调 VLM） | `compare-reports` | `compare` | `2+ 份 JSON → 横向 Markdown 对比表` |
+| 本书抽检账本 / 引擎参数微调（辅线） | `loop` / `param-tune` | `iterate` / `iterate search` | `管理已测页、退出状态与参数尝试建议` |
+| 初步泛化 / 二次泛化 | `generalize first` / `merge` | *(新增)* | `单页问题 → 每份资料缓存(2 份) → 并入正式双库并清缓存` |
+| 重排高危抽样顺序 / 拆合材料类型 / 规则体检 | `maintain sampling-priorities / genres / rules` | `evolve priorities / taxonomy / govern` | `多书记录 → 维护抽样顺序 / 类型继承 / 规则健康` |
+| 导出脱敏贡献包（社区飞轮） | `export-contribution` | *(新增)* | `本地双库/类型 → 去书名去路径去版权的 PR/Issue 包` |
 
 </details>
 
@@ -288,7 +265,7 @@ pdf-parse-guard check path/to/parsed.md --pdf sample.pdf --engine mineru --lang 
 #### 完整命令行步骤参考
 
 ```bash
-# 查看内置检查规则（共 31 条，随时可开关或改阈值）
+# 查看内置 32 条双视角检查规则（支持 --library precheck|postcheck 与 --action-class hard_page|hard_block|review_hint）
 pdf-parse-guard rules
 
 # 导出属于你自己的配置文件（之后想怎么调都在这里改）
@@ -321,10 +298,21 @@ pdf-parse-guard iterate record --state book_state.json --sample round_sample.jso
 # 4. 定向参数搜索建议（加 --optimize-speed 可在 0 WARN 后向下试探更快档位）
 pdf-parse-guard iterate search --state book_state.json
 
-# 5. 跨书演化：优先级命中率反馈 / 分类分裂合并检测 / 规则泛化治理（--now 随时立刻触发）
-pdf-parse-guard evolve priorities ./states/ --engine mineru --write-config my_profile.toml
-pdf-parse-guard evolve taxonomy ./states/ --engine mineru
-pdf-parse-guard evolve govern ./states/ --now
+# --- v0.3 常用新命令速查（旧命令 probe / check / iterate / evolve 全部保留兼容）---
+# 同引擎开环运行（支持 --dry-run 先看计划；绝不跨引擎切换）
+pdf-parse-guard run path/to/book.pdf --engine docling -o ./out --dry-run
+
+# 预检 / 后检（VLM 驱动循环默认不加 --html，直接消费 JSON 的 page_actions）
+pdf-parse-guard precheck path/to/book.pdf --engine mineru
+pdf-parse-guard postcheck path/to/parsed.md --pdf sample.pdf --engine mineru -o post_summary.json
+
+# 两级双视角泛化：单页初步泛化写入每份资料缓存 -> 结束时二次泛化并入正式双库并清空缓存
+pdf-parse-guard generalize first --cache book_cache.json --issues page_issues.json --secondary local_rules.json --engine docling
+pdf-parse-guard generalize merge --cache book_cache.json --secondary local_rules.json --book-id book_1 --toml-out local_rules.toml
+
+# 跨书维护 & 社区飞轮脱敏导出
+pdf-parse-guard maintain sampling-priorities ./states/ --engine mineru --write-config my_profile.toml
+pdf-parse-guard export-contribution --secondary local_rules.json --profile my_profile.toml -o contrib.json --md-out pr_body.md
 
 # 可选：运行工程回归测试（只验证规则逻辑没写坏，不等同于真实准确率评测）
 pytest -v
@@ -359,12 +347,17 @@ pytest -v
 - **Docling `replace_broken_text_layer` A/B 实验脱敏报告**：[benchmarks/experiments/docling_replace_broken_ab.md](benchmarks/experiments/docling_replace_broken_ab.md)。实验同时说明为什么不能无脑对所有书开全页 OCR：在健康原生对照页上强制 `FULL_PAGE` 反而**慢了 48%**（215.01s vs 145.02s）。
 - **验证方法与 52 份样本普查**：[benchmarks/README.md](benchmarks/README.md)（严格区分合成回归测试与真实样本统计：最小范围保底 `auto` 命中 27 处真损坏，健康大框 0 误伤）。
 - **v0.2 本地书库脱敏多轮验证**：对 290 份本地文档完成全库体检（288/290 成功，近 30% 为损坏文本层），并在严格分开的 MinerU / Docling 两条轨道上跑通多轮不重复抽样、升档后回归复检收敛、熔断停机及同层分类冲突检测；详见 [benchmarks/README.md](benchmarks/README.md)（与 `pytest` 64 项合成回归测试严格区分）。
+- **v0.3 源 PDF 协议级审计与离线重扫（脱敏）**：
+  - 在 290 份本地 PDF（288 份成功）上验证：保留现有 14 字体族名单（命中 63 本），新增 ISO 自相矛盾预检命中 **6 本真数学/符号字体（独增 4 本，2 本翻转 `broken`，0 正常正文误报）**；编码型遗留 `/Differences`（命中 16 本）仅作预检告警与抽样加权，结合后检 `legacy_glyph_leak` 交叉对账精确拦截字形泄漏、避免 `LCIRCLE10` 误翻。
+  - 在 **704 份**历史真实 `.md` 产物离线重扫中：`page_action` 清晰分流为 `pass` 444 / `review_hint` 203 / `crop_block` 34 / `ocr_page` 23；统一 `runaway` 阈值（20 → 10）**0 新增误报**，智能引号 `code_damage` 3 处误报降为 `INFO / review_hint`。
+  - 工程回归测试（合成样本，不等同于真实准确率评测）：**`pytest` 100 项全部通过**。
 - **英 / 德 / 中三语开放许可演示源**：[benchmarks/public_demos/README.md](benchmarks/public_demos/README.md)。
 
 ## 已知局限与下游接收端防错补丁
 
 下面这些问题本工具目前**只能帮忙发现或缓解，不能自动根治**：
 
+0. **80/20 定位与“无绝对质量保证”边界**：本工具旨在用约两成抽检与泛化精力撬动八成以上的常见使用与质检收益，**不能替代零容错人工核验**（如财务报表、法务合同等场景）。若需要 100% 逐页核查，反而失去转 Markdown 省 token 的意义。
 1. **Docling 行内公式扁平化问题（未自动解决）**：部分数学符号（如 `∫` / `∑` / `∏` / `√`）可能以普通 Unicode 字符留在公式块之外，而未被包进 `$...$`。当前 `inline_math_flattened` 规则会标出 `WARN` 提醒抽查，但不会自动重写 LaTeX。
    - *对照说明*：旧字体页上“行内公式被抽离并移至段末”（`inline_math_displaced`）在切到 `OcrMode.FULL_PAGE` 后，实测已能恢复归位。
 2. **全页 OCR 下的形近字符残余错误**：即便切到 `OcrMode.FULL_PAGE` 消除了缺 `/ToUnicode` 引起的系统性错码，OCR 仍可能偶发把形近符号看错（例如下标 `0` 误识为字母 `o`）。
@@ -384,5 +377,6 @@ pytest -v
 
 ## 参与贡献与协议
 
+- **社区飞轮（欢迎提交你的本地迭代成果）**：使用者本地调优的新规则、材料类型与预设不会改写公开仓默认配置；确认脱敏后可运行 `pdf-parse-guard export-contribution` 生成不含书名、路径与版权内容的 PR/Issue 包，提交至 GitHub 经审核后融入主仓，让更多人受益。
 - 想新增通用检查规则、分享适合自己硬件的参数预设，或反馈新的翻车案例，请看 [CONTRIBUTING.zh-CN.md](CONTRIBUTING.zh-CN.md)（英文版 [CONTRIBUTING.md](CONTRIBUTING.md)）和 [PATCH_LEDGER.md](PATCH_LEDGER.md)。
 - 开源协议：[MIT](LICENSE)。

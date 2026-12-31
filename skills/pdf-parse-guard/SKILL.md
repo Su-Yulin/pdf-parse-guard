@@ -1,9 +1,9 @@
 ---
 name: pdf-parse-guard
 description: Catch silent PDF parsing errors in Docling and MinerU before and after converting textbooks, handbooks, slides, or dictionaries to Markdown for LLMs and RAG. Use when a user wants to probe PDF font health, get engine-specific presets, spot-check risky pages, QA-check or compare Docling/MinerU Markdown outputs, apply minimal fallback image crops to broken blocks, or run v0.2 multi-round adaptive iteration and cross-book profile evolution. Do NOT use for ordinary "read or summarize this PDF" requests unrelated to Docling/MinerU parsing quality.
-version: 0.2.3
+version: 0.3.0
 license: MIT
-compatibility: Python 3.10+ (pypdf, pypdfium2, latex2mathml, markdown-it-py; optional Pillow for fallback_crop). Core probe, sample, check, compare, rules, iterate, and evolve workflows require no Docling/MinerU or heavy model dependencies.
+compatibility: Python 3.10+ (pypdf, pypdfium2, latex2mathml, markdown-it-py; optional Pillow for crop-blocks/fallback_crop). Core precheck, run (--dry-run), sample, postcheck, compare-reports, rules, loop, generalize, maintain, and export-contribution workflows require no Docling/MinerU or heavy model dependencies.
 metadata:
   author: Su-Yulin
   repository: https://github.com/Su-Yulin/pdf-parse-guard
@@ -19,7 +19,7 @@ Catch silent PDF parsing errors in **Docling** and **MinerU** with quality-first
 
 Especially useful for **classic multi-edition textbooks with decorative layouts that aid human understanding**, where parsers often report all-clear flags (even `parse_score = 1.0 / EXCELLENT`) while turning symbols into plausible-looking wrong text, displacing inline math, or dropping nested table denominators.
 
-> **v0.2 boundary**: `pdf-parse-guard` does **not** replace Docling or MinerU and does **not** auto-route across engines. Always pass `--engine docling` or `--engine mineru` explicitly, and keep each engine's presets, iteration state, and regression bank strictly separate.
+> **v0.3 boundary**: `pdf-parse-guard` does **not** replace Docling or MinerU and does **not** auto-route across engines. Always pass `--engine docling` or `--engine mineru` explicitly, and keep each engine's presets, iteration state, and regression bank strictly separate. In VLM-driven loops, HTML side-by-side reports stay **off by default** unless requested for manual CLI inspection. 80/20 positioning: ~20% spot-checking & generalization to avoid ~80% of common pitfalls (no absolute guarantee for zero-tolerance finance/legal workflows).
 
 ## Safe Setup Check (Ask Before Installing)
 
@@ -91,7 +91,7 @@ pdf-parse-guard compare run_a_summary.json run_b_summary.json -o compare.md
 ### 3. Inspect Rules or Create a Local Profile (`rules`, `init`)
 
 ```bash
-# List all 31 built-in QA rules (supports --genre, --layer, --status, --json)
+# List all 32 built-in dual-perspective QA rules (supports --library, --action-class, --genre, --layer, --status, --json)
 pdf-parse-guard rules
 
 # Export an editable TOML profile for thresholds, rule toggles, or custom genres
