@@ -2,21 +2,23 @@
 
 [English](README.md) | [简体中文](README.zh-CN.md)
 
-**帮 Docling 和 MinerU 拦住静默 PDF 解析错误——自带质量优先预设、风险抽查与坏块原图兜底，并可随本地书库持续迭代参数与收集泛化质检规则。**
+**一款轻量、开箱即用的 Docling / MinerU 质检与调优底座——拦住静默 PDF 解析错误，内置质量优先预设、预检/后检双视角规则与最小范围原图兜底，支持随本地资料库持续迭代。**
 
 ![旧字体映射失败真实案例：Docling 将 ≠ 识别成 HS11005 并将行内公式移至段末](docs/assets/hero_silent_swap_zh.png)
 
-很多时候，解析器一路绿灯静默输出（带自检打分的也照样给出 `parse_score = 1.0 / EXCELLENT`），打开却发现 `≠` 被识别成 `HS11005` 或 `3`、行内公式错位至段末、表格多层繁分数丢失分母——**一版再版、为便于人类理解而不断加入装饰性排版的经典教科书**尤甚。
+我们在使用 Docling、MinerU 等工具把 PDF 转成 Markdown 时，最怕的莫过于一路绿灯静默输出（连自检打分都报 `parse_score = 1.0 / EXCELLENT`），打开却发现 `≠` 被识别成 `HS11005` 或 `3`、行内公式错位至段末、表格多层繁分数丢失分母。这种情况在**一版再版、为便于人类理解而不断加入装饰性排版的经典教科书**中尤为常见，而这恰恰是 PDF 解析器最重要的应用场景之一。
 
-`pdf-parse-guard` 不替代原引擎（与防注入工具 `pdfguardrail` 无关），核心零重型依赖、几乎不增加额外耗时；它不是写死的静态规则脚本，而是**开箱即用、又能在你的本地书库上越用越准的质检与调优底座**。*(跨引擎自动路由的第二个仓库正在另行开发中。)*
+`pdf-parse-guard` 不替代原引擎（与防注入工具 `pdfguardrail` 无关），核心零重型模型依赖、几乎不增加额外耗时；它不是写死的静态脚本，而是开箱即用的轻量底座，能根据你本地 PDF 的实际情况持续沉淀规则与调整参数，**用约两成抽检与泛化精力撬动八成以上常见引擎参数预设与静默解析错误收益**（当前版本不侧重于提供财务、法务等零容错场景所需的绝对质量保证，因为 100% 全检反而失去省 token 的意义）。
 
-核心亮点：
-- **持续迭代，越跑越贴合你的资料库**：配合任意 Agent 工具（DeepSeek Harness、Claude Code、Antigravity、Pi 等），支持**双视角（原件 PDF / 输出 Markdown）两级泛化**（每份资料先攒临时缓存，收集结束立刻二次泛化并入正式双库并清缓存）、**不重复抽样、旧错页回归防退化、辅助参数微调**，并可导出脱敏贡献包回流 GitHub 社区飞轮；
-- **双视角规则库（32 条）与动作分级**：彻底拆开 **预检规则库（PDF 视角）** 与 **后检规则库（Markdown 视角：坏页检查 / 坏块检查 / 低置信线索）**，并共用一份底层坏块判据；新增源 PDF 协议级自相矛盾探测与遗留字形名泄漏交叉对账（见 [PATCH_LEDGER.md](PATCH_LEDGER.md)），降低误报且不靠硬编码书名或出版社堆补丁；
-- **同引擎开环补跑 + 预设严格分开**：Docling 与 MinerU 各自独立维护质量优先预设矩阵；新增极薄单引擎 `run` 入口，实现“材料归类 + 选引擎预设参数 → 预检分流 → 原生快跑 → 后检坏页单页重跑 OCR → 坏块裁图”，不跨引擎切换；
-- **易用入口与 80/20 实用定位**：除了扫掉大部分静默解析错误，也为本地使用 Docling、MinerU 等工具提供了一个开箱即用的入口，**用约两成抽检与泛化精力撬动八成以上的常见使用与质检收益**（不提供财务/法务级绝对质量保证）；支持 `pip install pdf-parse-guard` 与标准 Agent Skill（`skills/pdf-parse-guard/`，默认关闭 HTML 对照供第三方 VLM 审稿）。
+### 核心亮点
 
-![pdf-parse-guard 全景示意图](docs/assets/overview.zh-CN.svg)
+- **本地持续迭代**：配合任意 Agent 工具（Claude Code、Antigravity、Pi、DeepSeek Harness 等），支持**规则收集与泛化**（双视角两级泛化）、不重复抽样、旧错页回归与**引擎参数**微调，并可脱敏导出回流社区。
+- **双视角规则库（当前 32 条）**：拆开**预检（PDF 原件视角）**与**后检（Markdown 输出视角）**，能前移到预检的尽量前移以减少返工，并共用一套底层坏块判据降低误报（详见 [PATCH_LEDGER.md](PATCH_LEDGER.md)）。
+- **预设分开 + 单引擎开环 `run`**：Docling 与 MinerU 各自独立维护质量优先预设矩阵；内置单引擎 `run` 串联预检、快跑、坏页补跑 OCR 与坏块裁图，不跨引擎切换（跨引擎自动路由的第二个仓库计划另行开发）。
+- **最小范围原图兜底**：仅把确凿损坏的块（如带辅助线的分块矩阵、失控公式、错列表格）替换为高清原图切片并附原因注释，不误伤健康大框公式。
+- **轻量即装，开箱即用**：`pip install pdf-parse-guard` 即可使用，自带标准 Agent Skill（`skills/pdf-parse-guard/`，VLM 审稿循环默认关闭 HTML 对照）。
+
+![pdf-parse-guard v0.3.0 两条核心流程与彩色规则库来源对照](docs/assets/workflows_v03.zh-CN.svg)
 
 ### 文档导览
 
@@ -27,8 +29,8 @@
       <sub>Docling / MinerU 6 组局部对比图：乱码、丢分母、词典塌缩与原图保底</sub>
     </td>
     <td width="33%" valign="top">
-      <a href="#三种运行模式"><b>02 · 三种运行模式</b></a><br>
-      <sub>两条核心流水线 · 双视角规则库 · 两级泛化与飞轮</sub>
+      <a href="#两条核心工作流v03-双视角规则库"><b>02 · 两条核心工作流</b></a><br>
+      <sub>日常全文解析 · VLM 两级泛化 · 双视角规则库与飞轮</sub>
     </td>
     <td width="33%" valign="top">
       <a href="#为什么好维护也好扩展"><b>03 · 维护与扩展</b></a><br>
@@ -46,7 +48,7 @@
     </td>
     <td width="33%" valign="top">
       <a href="#对应已公开的真实-issue"><b>06 · 对应公开 Issue</b></a><br>
-      <sub>对标 Docling #2963 / #2737 / #4082 与 MinerU #5882 / #4742 等</sub>
+      <sub>对标 Docling #6420 / #2963 / #2737 / #4082 与 MinerU #5882 / #4742 等</sub>
     </td>
   </tr>
   <tr>
@@ -86,7 +88,7 @@
 ### MinerU 案例
 
 #### 案例 3：工程手册表内多层繁分数丢分母
-在 MinerU 4.4.6 的本地实测中，**工程手册表格里的多层繁分数在 `standard` 档位下悄悄丢掉分母**（切到 `advanced` 档位后完整恢复）。`pdf-parse-guard` 在解析后会把 HTML `<table>` 完整展开成二维网格查错（同时也兼容拦截公开社区 issue `#5882` 中报告过的 `rowspan=465` 类极端跨行溢出），并在 `probe --engine mineru` 中针对工程手册给出更稳的默认档位。
+在 MinerU 4.4.6 的本地实测中，**工程手册表格里的多层繁分数在 `standard` 档位下悄悄丢掉分母**（切到 `advanced` 档位后完整恢复）。`pdf-parse-guard` 在解析后会把 HTML `<table>` 完整展开成二维网格查错（同时也兼容拦截公开社区 issue `#5882` 中报告过的 `rowspan=465` 类极端跨行溢出），并在 `precheck --engine mineru` 中针对工程手册给出更稳的默认档位。
 
 ![MinerU 案例：工程手册表内多层繁分数丢分母对比](docs/assets/case_mineru_fraction_zh.png)
 
@@ -129,9 +131,9 @@
 
 ## 两条核心工作流（v0.3 双视角规则库）
 
-![pdf-parse-guard v0.3.0 两条核心流程与彩色规则库来源对照](docs/assets/workflows_v03.zh-CN.svg)
+![pdf-parse-guard v0.3.0 完整循环与双视角细节图](docs/assets/workflows_v03_detail.zh-CN.svg)
 
-工具围绕 **“预检规则库（PDF 原件视角，蓝）”** 与 **“后检规则库（Markdown 输出视角，紫）”** 组织，并坚持 **“能左移到预检的尽量左移”** 以减少后检返工。图中彩色虚线直观标出日常全文解析里各规则库的更新源头（均严格保持单引擎 Docling **或** MinerU，不做跨引擎切换）：
+如上方主图与细节图所示，工具围绕 **“预检规则库（PDF 原件视角，蓝）”** 与 **“后检规则库（Markdown 输出视角，紫）”** 组织，并坚持 **“能左移到预检的尽量左移”** 以减少后检返工。底层上，后检与原图裁图共用一套坏块判据（消除重复循环阈值分叉与代码块智能引号误报），并补齐源 PDF 协议级自相矛盾探测与遗留字形名泄漏对账（详见 [PATCH_LEDGER.md](PATCH_LEDGER.md)）。图中彩色流光标出日常全文解析里各规则库的更新源头（均严格保持单引擎 Docling **或** MinerU，不做跨引擎切换）：
 
 1. **流程 1｜日常全文解析（开环，原生 PDF 优先，零 VLM 成本）**
    `材料归类 + 选引擎预设参数` → **预检**（可疑页改走 OCR，绝大多数正常页走原生；纯扫描件直接全书 OCR）→ **Docling / MinerU 解析** → **后检**（**坏页检查**触发同引擎单页重跑 OCR；**坏块检查**触发 `crop-blocks` / `fallback_crop` 原图兜底；**低置信线索**仅提示不返工）→ 输出最终 Markdown。
@@ -160,15 +162,13 @@
 
 </details>
 
-![工作流关键细节示意图](docs/assets/workflow_detail.zh-CN.svg)
-
 ---
 
 ## 为什么好维护、也好扩展
 
-- **开箱即用，也能按本地书库自由生长**：默认配置侧重**质量与稳定性**（非速度最优）。一条命令导出个人 TOML 配置就能覆盖阈值、开关规则，或用父子继承（`extends`）新增、分裂与合并材料类型，只写差异项，无需改源码也不用维护常驻网页 UI。
+- **开箱即用，也能按本地资料库自由生长**：默认配置侧重**质量与稳定性**（非速度最优）。一条命令导出个人 TOML 配置就能覆盖阈值、开关规则，或用父子继承（`extends`）新增、分裂与合并材料类型，只写差异项，无需改源码也不用维护常驻网页 UI。
 - **原生适配 AI Agent 与自动化流程**：所有命令都支持结构化 `--json` 输出和带 MathML 的单文件 HTML 对照报告，方便直接接进 Antigravity、Claude Code、Pi、Cursor 等 Agent 框架或 RAG 入库流水线。
-- **规则治理可配阈值，也可随时立刻触发**：项目用 [PATCH_LEDGER.md](PATCH_LEDGER.md) 和规则元数据（根因层、材料作用域、生命周期）记录每条检查规则。默认当未泛化规则达到可配置的软提醒阈值（`[governance].generalize_threshold = 3`，设 `0` 可关闭自动提醒）时会建议先做根因归纳；任何时候也可直接执行 `evolve govern --now` 立刻触发盘点。
+- **规则治理可配阈值，也可随时立刻触发**：项目用 [PATCH_LEDGER.md](PATCH_LEDGER.md) 和规则元数据（根因层、材料作用域、生命周期）记录每条检查规则。默认当未泛化规则达到可配置的软提醒阈值（`[governance].generalize_threshold = 3`，设 `0` 可关闭自动提醒）时会建议先做根因归纳；任何时候也可直接执行 `maintain rules --now`（兼容旧名 `evolve govern --now`）立刻触发盘点。
 - **核心零重型依赖**：体检、抽样、查错和对比报告只依赖 `pypdf`、`pypdfium2`、`latex2mathml` 与 `markdown-it-py`，几乎不增加额外耗时，也不用为了跑检查而额外装一套模型。
 
 ![可扩展架构：材料类型三维魔方与规则长条集装箱](docs/assets/cube_containers.zh-CN.svg)
@@ -242,27 +242,29 @@
 
 在 Claude Code、Antigravity、Pi 或 Cursor 中打开项目目录，直接发送类似下面的提示词即可：
 
-- **抽检某本书**：`用 pdf-parse-guard 对 path/to/book.pdf 做一次体检和抽样（引擎选 docling / mineru），告诉我哪些页最容易翻车，并打开 HTML 对照报告。`
-- **迭代出适合自己书库的预设**：`帮我先执行 pdf-parse-guard init 生成本地配置，然后拿这几本教材做对比测试，优先保证公式和表格准确率，给出调整建议。`
-- **跑多轮自适应收敛与分裂/泛化检查**：`用 pdf-parse-guard 的 iterate 和 evolve 流程，针对我本地这批文档（仅选定单一引擎）跑多轮不重复抽样与回归复检；结束后检查是否有需要按继承关系分裂的材料类型，并立刻做一次规则泛化盘点。`
+- **抽检某本书**：`用 pdf-parse-guard 对 path/to/book.pdf 做一次预检和抽样（引擎选 docling / mineru），告诉我哪些页最容易翻车，并打开 HTML 对照报告。`
+- **迭代出适合自己资料库的预设**：`帮我先执行 pdf-parse-guard init 生成本地配置，然后拿这几本教材做对比测试，优先保证公式和表格准确率，给出调整建议。`
+- **跑多轮自适应收敛与分裂/泛化检查**：`用 pdf-parse-guard 的 loop 和 maintain 流程，针对我本地这批文档（仅选定单一引擎）跑多轮不重复抽样与回归复检；结束后检查是否有需要按继承关系分裂的材料类型，并立刻做一次规则泛化盘点。`
 - **遇到新静默错误并沉淀规则**：`阅读 CONTRIBUTING.zh-CN.md 和 PATCH_LEDGER.md，针对我遇到的这个新解析错误先做根因层分析，判断能否泛化为通用规则（不要写死书名/出版社），并补充正反例测试。`
 
 ### 方式 B：先用 3 条命令试试最核心的功能（无需提前装 Docling 或 MinerU）
 
 ```bash
-pip install -e ".[dev]"
+pip install pdf-parse-guard   # 或从源码安装：pip install -e ".[dev]"（需坏块 PNG 渲染加 ".[crop]"）
 
 # 1. 1–2 秒查出一本 PDF 是否有缺 /ToUnicode 等隐蔽字体风险，并给出对应引擎的预设
-pdf-parse-guard probe path/to/book.pdf --engine docling
+pdf-parse-guard precheck path/to/book.pdf --engine docling
 
 # 2. 自动挑出全书最容易翻车的 6 页，并切出一个轻量小 PDF 供抽检
 pdf-parse-guard sample path/to/book.pdf --max-pages 6 --export-pdf sample.pdf
 
-# 3. 检查解析结果；传入抽检出的 4–6 页 sample.pdf 即可在浏览器打开左右对照 HTML 报告（不传 --pdf 则为单栏纯文本质检）
-pdf-parse-guard check path/to/parsed.md --pdf sample.pdf --engine mineru --lang zh --html report.html --open
+# 3. 后检解析结果；传入抽检出的 4–6 页 sample.pdf 即可在浏览器打开左右对照 HTML 报告（不传 --pdf 则为单栏纯文本质检）
+pdf-parse-guard postcheck path/to/parsed.md --pdf sample.pdf --engine mineru --lang zh --html report.html --open
 ```
 
 #### 完整命令行步骤参考
+
+> 下方统一使用 v0.3 直观主命令；旧别名（`probe` / `check` / `compare` / `iterate` / `evolve`）均保留兼容。
 
 ```bash
 # 查看内置 32 条双视角检查规则（支持 --library precheck|postcheck 与 --action-class hard_page|hard_block|review_hint）
@@ -271,54 +273,54 @@ pdf-parse-guard rules
 # 导出属于你自己的配置文件（之后想怎么调都在这里改）
 pdf-parse-guard init -o my_profile.toml
 
-# 带着个人配置给 PDF 做体检（docling 或 mineru 二选一）
-pdf-parse-guard probe path/to/book.pdf --engine docling --config my_profile.toml
-pdf-parse-guard probe path/to/book.pdf --engine mineru --config my_profile.toml
+# 带着个人配置做材料归类 + 预检（docling 或 mineru 二选一）
+pdf-parse-guard precheck path/to/book.pdf --engine docling --config my_profile.toml
+pdf-parse-guard precheck path/to/book.pdf --engine mineru --config my_profile.toml
+
+# 同引擎开环运行（支持 --dry-run 先看计划；绝不跨引擎切换）
+pdf-parse-guard run path/to/book.pdf --engine docling -o ./out --dry-run
 
 # 挑出最容易翻车的 6 页（可选顺手切成小 PDF）
 pdf-parse-guard sample path/to/book.pdf --max-pages 6 --export-pdf sample.pdf
 
-# 检查结果并自动在默认浏览器打开左右对照 HTML 报告（--pdf、--json 与 -o/--json-out 均可选；直接写 UTF-8 JSON 避免 Windows 下 > 重定向编码问题）
-pdf-parse-guard check path/to/parsed.md --pdf sample.pdf --engine mineru --lang zh --html report.html --open -o run_a_summary.json
+# 后检结果（VLM 驱动循环默认不加 --html，直接消费 JSON 的 page_actions；加 --html --open 可人工对照）
+pdf-parse-guard postcheck path/to/parsed.md --pdf sample.pdf --engine mineru --lang zh --html report.html --open -o run_a_summary.json
 
-# 比较两种参数跑出来的优劣，一键输出对比表
-pdf-parse-guard compare run_a_summary.json run_b_summary.json -o compare.md
+# 坏块裁图（仅替换确定损坏的块；不加 --dry-run 渲染 PNG 需可选依赖 pip install "pdf-parse-guard[crop]"）
+pdf-parse-guard crop-blocks path/to/parsed.md --pdf sample.pdf --elements blocks.json -o patched.md
 
-# --- v0.2 自适应迭代与演化工作流（Docling / MinerU 各自独立记账）---
+# 比较两种参数跑出来的优劣，一键输出对比表（纯拼表，不调 VLM）
+pdf-parse-guard compare-reports run_a_summary.json run_b_summary.json -o compare.md
+
+# --- 单书多轮抽检账本与辅助参数微调（Docling / MinerU 各自独立记账）---
 # 1. 初始化单书迭代账本（可选 --mode light | balanced | thorough，默认 balanced；--tag 方便后续发现分裂信号）
-pdf-parse-guard iterate init path/to/book.pdf --engine mineru --mode balanced --state book_state.json
+pdf-parse-guard loop init path/to/book.pdf --engine mineru --mode balanced --state book_state.json
 
 # 2. 有记忆抽样（自动排除已测页、随轮次错开窗口、预留随机探索名额）
 pdf-parse-guard sample path/to/book.pdf --state book_state.json --export-pdf round.pdf -o round_sample.json
 
-# 3. 外部引擎解析 + check（可传 --page-no 记录真实页码），再记账并判断继续/收敛/熔断
-pdf-parse-guard check path/to/parsed.md --pdf round.pdf --page-no 12 --engine mineru -o round_summary.json
-pdf-parse-guard iterate record --state book_state.json --sample round_sample.json --summary round_summary.json --mode explore --bank mineru_bank.json
+# 3. 外部引擎解析 + postcheck（可传 --page-no 记录真实页码），再记账并判断继续/收敛/熔断
+pdf-parse-guard postcheck path/to/parsed.md --pdf round.pdf --page-no 12 --engine mineru -o round_summary.json
+pdf-parse-guard loop record --state book_state.json --sample round_sample.json --summary round_summary.json --mode explore --bank mineru_bank.json
 
-# 4. 定向参数搜索建议（加 --optimize-speed 可在 0 WARN 后向下试探更快档位）
-pdf-parse-guard iterate search --state book_state.json
+# 4. 辅助引擎参数微调建议（加 --optimize-speed 可在 0 WARN 后向下试探更快档位）
+pdf-parse-guard param-tune --state book_state.json
 
-# --- v0.3 常用新命令速查（旧命令 probe / check / iterate / evolve 全部保留兼容）---
-# 同引擎开环运行（支持 --dry-run 先看计划；绝不跨引擎切换）
-pdf-parse-guard run path/to/book.pdf --engine docling -o ./out --dry-run
-
-# 预检 / 后检（VLM 驱动循环默认不加 --html，直接消费 JSON 的 page_actions）
-pdf-parse-guard precheck path/to/book.pdf --engine mineru
-pdf-parse-guard postcheck path/to/parsed.md --pdf sample.pdf --engine mineru -o post_summary.json
-
-# 两级双视角泛化：单页初步泛化写入每份资料缓存 -> 结束时二次泛化并入正式双库并清空缓存
+# --- 两级双视角泛化、跨书维护与社区飞轮脱敏导出 ---
+# 单页初步泛化写入每份资料缓存 -> 结束时二次泛化并入正式双库并清空缓存
 pdf-parse-guard generalize first --cache book_cache.json --issues page_issues.json --secondary local_rules.json --engine docling
 pdf-parse-guard generalize merge --cache book_cache.json --secondary local_rules.json --book-id book_1 --toml-out local_rules.toml
 
-# 跨书维护 & 社区飞轮脱敏导出
+# 跨书维护（高危抽样顺序 / 类型拆合 / 规则体检）& 社区飞轮脱敏导出
 pdf-parse-guard maintain sampling-priorities ./states/ --engine mineru --write-config my_profile.toml
+pdf-parse-guard maintain rules --now
 pdf-parse-guard export-contribution --secondary local_rules.json --profile my_profile.toml -o contrib.json --md-out pr_body.md
 
 # 可选：运行工程回归测试（只验证规则逻辑没写坏，不等同于真实准确率评测）
 pytest -v
 ```
 
-#### 单书迭代档位（`iterate init --mode`）
+#### 单书迭代档位（`loop init --mode`）
 
 | 档位 | `batch_size` | `K`（连续干净轮数） | 最小覆盖（页数 / 比例） | `max_rounds` | `stagnation_rounds` | 适用场景 |
 | --- | :---: | :---: | :---: | :---: | :---: | --- |
@@ -334,6 +336,7 @@ pytest -v
 
 | 项目 | 相关 Issue | 状态（2026-12） | `pdf-parse-guard` 提供的补充保护 |
 | --- | --- | --- | --- |
+| Docling | [#6420](https://github.com/docling-project/docling/issues/6420)（本仓作者提交：合法 ASCII 伪装类静默错码仍报 `parse_score = 1.0`，附最小复现） | Open | 预检补齐 ISO 协议级编码自相矛盾探测，后检对账编码型遗留字形名泄漏（`legacy_glyph_leak`），并将无法仅凭元数据区分的谎报字体诚实划为视觉/VLM 终审边界 |
 | Docling | [#2963](https://github.com/docling-project/docling/issues/2963)（坏文本层自动回退 OCR） | Open | 提前探测缺 `/ToUnicode` / `/Type3` / PUA（Unicode 私用区：字体用来塞特殊符号的非标准码位，解析时常变成乱码或方框），补上原生开关漏检的盲区 |
 | Docling | [#2737](https://github.com/docling-project/docling/issues/2737)（表格内仍泄漏 `GLYPH`） | Closed | 解析后 Unicode/PUA 复检 + 最小范围原图保底 |
 | Docling | [#4082](https://github.com/docling-project/docling/issues/4082)（构造后赋值失效） | Closed | 输出的 Python 代码示例统一采用安全的构造级传参 |
@@ -346,9 +349,9 @@ pytest -v
 
 - **Docling `replace_broken_text_layer` A/B 实验脱敏报告**：[benchmarks/experiments/docling_replace_broken_ab.md](benchmarks/experiments/docling_replace_broken_ab.md)。实验同时说明为什么不能无脑对所有书开全页 OCR：在健康原生对照页上强制 `FULL_PAGE` 反而**慢了 48%**（215.01s vs 145.02s）。
 - **验证方法与 52 份样本普查**：[benchmarks/README.md](benchmarks/README.md)（严格区分合成回归测试与真实样本统计：最小范围保底 `auto` 命中 27 处真损坏，健康大框 0 误伤）。
-- **v0.2 本地书库脱敏多轮验证**：对 290 份本地文档完成全库体检（288/290 成功，近 30% 为损坏文本层），并在严格分开的 MinerU / Docling 两条轨道上跑通多轮不重复抽样、升档后回归复检收敛、熔断停机及同层分类冲突检测；详见 [benchmarks/README.md](benchmarks/README.md)（与 `pytest` 64 项合成回归测试严格区分）。
+- **v0.2 本地资料库脱敏多轮验证**：对 290 份本地文档完成全库体检（288/290 成功，近 30% 为损坏文本层），并在严格分开的 MinerU / Docling 两条轨道上跑通多轮不重复抽样、升档后回归复检收敛、熔断停机及同层分类冲突检测；详见 [benchmarks/README.md](benchmarks/README.md)（与当时 v0.2 的 `pytest` 64 项合成回归测试严格区分）。
 - **v0.3 源 PDF 协议级审计与离线重扫（脱敏）**：
-  - 在 290 份本地 PDF（288 份成功）上验证：保留现有 14 字体族名单（命中 63 本），新增 ISO 自相矛盾预检命中 **6 本真数学/符号字体（独增 4 本，2 本翻转 `broken`，0 正常正文误报）**；编码型遗留 `/Differences`（命中 16 本）仅作预检告警与抽样加权，结合后检 `legacy_glyph_leak` 交叉对账精确拦截字形泄漏、避免 `LCIRCLE10` 误翻。
+  - 在 290 份本地 PDF（288 份成功）上验证：保留现有 14 字体族名单（命中 63 本），新增 ISO 自相矛盾预检命中 **6 本真数学/符号字体（独增 4 本，2 本翻转 `broken`，0 正常正文误报）**（排查思路受上游 [docling#6420](https://github.com/docling-project/docling/issues/6420) 中 `@starry-cpu` 的实测审计启发）；编码型遗留 `/Differences`（命中 16 本）仅作预检告警与抽样加权，结合后检 `legacy_glyph_leak` 交叉对账精确拦截字形泄漏、避免 `LCIRCLE10` 误翻。
   - 在 **704 份**历史真实 `.md` 产物离线重扫中：`page_action` 清晰分流为 `pass` 444 / `review_hint` 203 / `crop_block` 34 / `ocr_page` 23；统一 `runaway` 阈值（20 → 10）**0 新增误报**，智能引号 `code_damage` 3 处误报降为 `INFO / review_hint`。
   - 工程回归测试（合成样本，不等同于真实准确率评测）：**`pytest` 100 项全部通过**。
 - **英 / 德 / 中三语开放许可演示源**：[benchmarks/public_demos/README.md](benchmarks/public_demos/README.md)。
@@ -357,7 +360,7 @@ pytest -v
 
 下面这些问题本工具目前**只能帮忙发现或缓解，不能自动根治**：
 
-0. **80/20 定位与“无绝对质量保证”边界**：本工具旨在用约两成抽检与泛化精力撬动八成以上的常见使用与质检收益，**不能替代零容错人工核验**（如财务报表、法务合同等场景）。若需要 100% 逐页核查，反而失去转 Markdown 省 token 的意义。
+0. **80/20 定位与“无绝对质量保证”边界**：本工具旨在用约两成抽检与泛化精力撬动八成以上的常见引擎参数预设与静默解析错误收益，**不能替代零容错人工核验**（如财务报表、法务合同等场景）。若需要 100% 逐页核查，反而失去转 Markdown 省 token 的意义。
 1. **Docling 行内公式扁平化问题（未自动解决）**：部分数学符号（如 `∫` / `∑` / `∏` / `√`）可能以普通 Unicode 字符留在公式块之外，而未被包进 `$...$`。当前 `inline_math_flattened` 规则会标出 `WARN` 提醒抽查，但不会自动重写 LaTeX。
    - *对照说明*：旧字体页上“行内公式被抽离并移至段末”（`inline_math_displaced`）在切到 `OcrMode.FULL_PAGE` 后，实测已能恢复归位。
 2. **全页 OCR 下的形近字符残余错误**：即便切到 `OcrMode.FULL_PAGE` 消除了缺 `/ToUnicode` 引起的系统性错码，OCR 仍可能偶发把形近符号看错（例如下标 `0` 误识为字母 `o`）。

@@ -2,21 +2,23 @@
 
 [English](README.md) | [简体中文](README.zh-CN.md)
 
-**Catch silent PDF parsing errors in Docling and MinerU — with quality-first presets, risk-based spot-checks, minimal image-crop fallback, adaptive local-library iteration, and an evolving QA rule library.**
+**A lightweight, ready-to-use QA and tuning layer for Docling and MinerU — catches silent PDF parsing errors with quality-first presets, pre/postcheck rules, minimal crop fallback, and local-library iteration.**
 
 ![Real legacy font leak case: Docling emits HS11005 and shoves inline formulas to the paragraph end](docs/assets/hero_silent_swap_en.png)
 
-Parsers often finish silently with all-clear flags (even `parse_score = 1.0 / EXCELLENT`), yet turn `≠` into `HS11005` or `3`, push inline math to the end of a paragraph, or drop denominators from nested table fractions — especially in **classic multi-edition textbooks with decorative layouts that aid human understanding**.
+When we convert PDFs to Markdown with Docling or MinerU, nothing is worse than a silent green light (even `parse_score = 1.0 / EXCELLENT`) hiding `≠` turned into `HS11005` or `3`, inline math shoved to the paragraph end, or dropped denominators in nested table fractions — especially in **classic multi-edition textbooks with decorative layouts that aid human understanding**, which are precisely one of the most important real-world use cases for PDF parsers.
 
-`pdf-parse-guard` does not replace your engine (and is unrelated to prompt-injection filters like `pdfguardrail`), has zero heavy model dependencies, and adds negligible overhead. Rather than a static one-off script, it works out of the box while continuously adapting presets and QA rules to your own library. *(A separate repository for cross-engine auto-routing is currently in development.)*
+`pdf-parse-guard` does not replace your parser (and is unrelated to prompt-injection filters like `pdfguardrail`). With zero heavy model dependencies and negligible overhead, it is not a rigid static script — it is a lightweight, ready-to-use foundation that adapts rules and presets to your actual PDFs, aiming to **leverage ~20% effort in spot-checking and generalization for 80%+ payoff** on common engine presets and silent parsing errors (the current version does not focus on absolute guarantees for zero-tolerance finance or legal tasks, since 100% page-by-page checks defeat the token-saving purpose of converting PDFs to Markdown).
 
-Highlights:
-- **Adaptive closed-loop iteration & two-stage generalization**: Pair with any agent harness (DeepSeek Harness, Claude Code, Antigravity, Pi, etc.) for **VLM-first per-page rule growth** using dual-perspective libraries (PDF precheck vs. Markdown postcheck), a per-document temporary cache that automatically merges into your local library and clears when each document finishes, plus non-repeating sampling, regression re-checks, and sanitized GitHub contribution exports;
-- **Dual-perspective rule library (32 rules) with action classes**: Explicitly splits **precheck (PDF view)** and **postcheck (Markdown view: bad-page / bad-block / review hints)** while sharing one defect-detection core across QA and fallback cropping; adds source-PDF protocol contradiction detection and coded glyph-leak cross-checks (see [PATCH_LEDGER.md](PATCH_LEDGER.md)) to cut false alarms without hardcoding book or publisher names;
-- **Single-engine open-loop `run` & strictly separated presets**: Keeps Docling and MinerU preset matrices strictly separate and adds a thin single-engine `run` command (`classify -> precheck -> parse -> postcheck bad-page OCR rerun`), with zero cross-engine switching;
-- **Easy local entry point & honest 80/20 positioning**: Beyond catching most silent parsing errors, provides a straightforward local entry point for Docling and MinerU — aiming to **leverage ~20% effort in spot-checking and generalization for 80%+ payoff** on everyday usability and quality (not an absolute guarantee for zero-tolerance finance/legal tasks); install via `pip install pdf-parse-guard` or use the bundled Agent Skill (`skills/pdf-parse-guard/`, with HTML comparison off by default in VLM-driven loops).
+### Highlights
 
-![pdf-parse-guard overview diagram](docs/assets/overview.svg)
+- **Continuous local iteration**: Pair with any agent harness (Claude Code, Antigravity, Pi, DeepSeek Harness, etc.) for **rule collection & generalization** (dual-perspective, two-stage), non-repeating sampling, regression re-checks, **engine parameter** tuning, and sanitized GitHub exports.
+- **Dual-perspective rule library (currently 32 rules)**: Splits **precheck (PDF view)** and **postcheck (Markdown view)**, moving checks left into precheck whenever feasible to cut rework while sharing one defect-detection core to minimize false alarms (see [PATCH_LEDGER.md](PATCH_LEDGER.md)).
+- **Separate presets + single-engine `run`**: Keeps Docling and MinerU preset matrices strictly separate and ships a thin `run` entry point for precheck, fast parse, subset OCR rerun, and block cropping — zero cross-engine switching (a separate repository for cross-engine auto-routing is planned).
+- **Minimal image-crop fallback**: Replaces only confirmed broken blocks (e.g., auxiliary-line block matrices, runaway equations, malformed tables) with high-res PNG crops and reason comments — leaving healthy large formulas intact.
+- **Lightweight & ready to use**: Install via `pip install pdf-parse-guard` with a bundled Agent Skill (`skills/pdf-parse-guard/`, HTML preview off by default in VLM-driven loops).
+
+![pdf-parse-guard v0.3.0 Dual Workflows & Color-Coded Rule Sources](docs/assets/workflows_v03.svg)
 
 ### Contents
 
@@ -27,8 +29,8 @@ Highlights:
       <sub>6 anonymized Docling / MinerU crops: glyph leaks, dropped fractions, dict collapse & fallback</sub>
     </td>
     <td width="33%" valign="top">
-      <a href="#three-operating-modes"><b>02 · Three Operating Modes</b></a><br>
-      <sub>Two core workflows · dual-perspective libraries · two-stage generalization & flywheel</sub>
+      <a href="#two-core-workflows-v03-dual-perspective-libraries"><b>02 · Two Core Workflows</b></a><br>
+      <sub>Daily full parsing · VLM two-stage generalization · dual-perspective libraries & flywheel</sub>
     </td>
     <td width="33%" valign="top">
       <a href="#built-to-be-maintained-and-extended"><b>03 · Maintained & Extensible</b></a><br>
@@ -46,7 +48,7 @@ Highlights:
     </td>
     <td width="33%" valign="top">
       <a href="#relevant-upstream-issues"><b>06 · Upstream Issues</b></a><br>
-      <sub>Docling #2963 / #2737 / #4082 & MinerU #5882 / #4742 / #1233 / #4464</sub>
+      <sub>Docling #6420 / #2963 / #2737 / #4082 & MinerU #5882 / #4742 / #1233 / #4464</sub>
     </td>
   </tr>
   <tr>
@@ -129,9 +131,9 @@ Some layouts (such as block matrices with auxiliary guide lines added for clarit
 
 ## Two Core Workflows (v0.3 Dual-Perspective Libraries)
 
-![pdf-parse-guard v0.3.0 Dual Workflows & Color-Coded Rule Sources](docs/assets/workflows_v03.svg)
+![pdf-parse-guard v0.3.0 Detailed Workflows & Loops](docs/assets/workflows_v03_detail.svg)
 
-`pdf-parse-guard` organizes rules into **precheck (PDF view, blue)** and **postcheck (Markdown view, purple)** and prefers **moving checks left into precheck** whenever feasible to avoid rework. Dashed colored connectors trace where each rule library used in daily parsing gets updated from (both workflows stay strictly single-engine — Docling **or** MinerU, never switching across engines):
+As shown in the main and detailed diagrams above, `pdf-parse-guard` organizes rules into **precheck (PDF view, blue)** and **postcheck (Markdown view, purple)** and prefers **moving checks left into precheck** whenever feasible to avoid rework. Under the hood, postcheck and fallback cropping share one defect-detection core (eliminating loop threshold drift and smart-quote false warnings), paired with source-PDF protocol contradiction checks and coded glyph-leak cross-checks (see [PATCH_LEDGER.md](PATCH_LEDGER.md)). Glowing streams trace where each rule library used in daily parsing gets updated from (both workflows stay strictly single-engine — Docling **or** MinerU, never switching across engines):
 
 1. **Workflow 1 | Daily Full Parsing (open loop, native-PDF-first, zero VLM cost)**
    `Classify + engine preset parameters` -> **precheck** (route risky pages to OCR; keep most healthy pages native; pure scans go straight to OCR) -> **Docling / MinerU parse** -> **postcheck** (**bad-page checks** trigger same-engine subset OCR rerun; **bad-block checks** trigger `crop-blocks` / `fallback_crop`; **review hints** inform without triggering expensive reruns) -> final Markdown.
@@ -160,15 +162,13 @@ Some layouts (such as block matrices with auxiliary guide lines added for clarit
 
 </details>
 
-![Workflow details diagram](docs/assets/workflow_detail.svg)
-
 ---
 
 ## Built to Be Maintained and Extended
 
 - **Ready out of the box, easy to extend locally**: Defaults favor **quality and stability** over raw speed. Generate an editable TOML profile in one command to override thresholds, toggle rules, or add, split, and merge material types via `extends` inheritance — no source edits and no persistent web UI required.
 - **Natively friendly to AI Agents & automation**: Structured `--json` outputs across commands and self-contained MathML HTML reports plug cleanly into Antigravity, Claude Code, Pi, Cursor, or RAG ingestion pipelines.
-- **Configurable and on-demand rule governance**: [PATCH_LEDGER.md](PATCH_LEDGER.md) and structured rule metadata (root-cause layer, inherited genre scope, lifecycle status) track every rule. By default, a soft reminder fires when un-generalized candidate rules reach `[governance].generalize_threshold = 3` (configurable; `0` disables automatic reminders), and you can run `evolve govern --now` at any time.
+- **Configurable and on-demand rule governance**: [PATCH_LEDGER.md](PATCH_LEDGER.md) and structured rule metadata (root-cause layer, inherited genre scope, lifecycle status) track every rule. By default, a soft reminder fires when un-generalized candidate rules reach `[governance].generalize_threshold = 3` (configurable; `0` disables automatic reminders), and you can run `maintain rules --now` (legacy alias `evolve govern --now`) at any time.
 - **Zero heavy model dependencies**: Probing, sampling, QA, and comparison require only `pypdf`, `pypdfium2`, `latex2mathml`, and `markdown-it-py`.
 
 ![Extensible design: material-type 3D cube and modular rule container bar](docs/assets/cube_containers.svg)
@@ -210,14 +210,14 @@ Shared defaults: `format=zip`, `remote=false`, `export_md=true`, `export_middle_
 | `broken` | `ocr` | Bypasses missing `/ToUnicode` mappings |
 | `scan` | `ocr` | Pairs with scan tier escalations below |
 
-| Genre | Default Tier (`native`) | Broken Tier (`broken`) | Scan Tier (`scan`) | `disable_image_analysis` |
-| --- | --- | --- | --- | --- |
-| `stem_textbook` | `standard` | `standard` | `advanced` | `false` |
-| `eng_handbook` | `advanced` | `advanced` | `advanced` | `false` |
-| `code_book` | `basic` | `standard` | `basic` | `false` |
-| `slides` | `standard` | `standard` | `standard` | `false` |
-| `dictionary` | `flash` | `standard` | `advanced` | `true` (`native`) / `false` (`broken`/`scan`) |
-| `general` | `basic` | `basic` | `standard` | `false` |
+| Genre | Default Tier (`native`) | Broken Tier (`broken`) | Scan Tier (`scan`) | `disable_image_analysis` | Notes |
+| --- | --- | --- | --- | --- | --- |
+| `stem_textbook` | `standard` | `standard` | `advanced` | `false` | Steadier TOC, matches higher tiers on math; escalate single hard pages |
+| `eng_handbook` | `advanced` | `advanced` | `advanced` | `false` | Better preserves multi-level nested fractions in tables |
+| `code_book` | `basic` | `standard` | `basic` | `false` | Clean native code fences & faster; broken layer bumps to `standard` |
+| `slides` | `standard` | `standard` | `standard` | `false` | Avoids equations swallowing prose on sparse layouts |
+| `dictionary` | `flash` | `standard` | `advanced` | `true` (`native`) / `false` (`broken`/`scan`) | Fast native with zero single-column collapse; broken→`standard`, scan→`advanced` |
+| `general` | `basic` | `basic` | `standard` | `false` | Balanced speed and stability |
 
 ---
 
@@ -226,27 +226,29 @@ Shared defaults: `format=zip`, `remote=false`, `export_md=true`, `export_middle_
 ### Option A: Via an Agent Harness (simplest)
 
 In Claude Code, Antigravity, Pi, or Cursor, prompt directly:
-- **Spot-check a book**: `Run pdf-parse-guard probe and sample on path/to/book.pdf using --engine mineru (or docling), list the riskiest pages, and open the HTML comparison report.`
+- **Spot-check a book**: `Run pdf-parse-guard precheck and sample on path/to/book.pdf using --engine mineru (or docling), list the riskiest pages, and open the HTML comparison report.`
 - **Iterate on your library**: `Generate a local profile with pdf-parse-guard init, compare results on these sample books prioritizing formula and table fidelity, and suggest profile adjustments.`
-- **Run multi-round convergence & governance audits**: `Using the pdf-parse-guard iterate and evolve workflow for one chosen engine, run non-repeating sampling rounds with regression re-checks, check whether any material types need an extends split, and trigger an immediate rule governance audit.`
+- **Run multi-round convergence & governance audits**: `Using the pdf-parse-guard loop and maintain workflow for one chosen engine, run non-repeating sampling rounds with regression re-checks, check whether any material types need an extends split, and trigger an immediate rule governance audit.`
 - **Generalize a new silent error into a rule**: `Read CONTRIBUTING.md and PATCH_LEDGER.md, analyze the root-cause layer of this new parsing error, generalize it into a reusable rule without hardcoding book or publisher names, and add paired positive/negative tests.`
 
 ### Option B: Try the 3 Core Features First (no Docling or MinerU install required)
 
 ```bash
-pip install -e ".[dev]"
+pip install pdf-parse-guard   # or from source: pip install -e ".[dev]" (add ".[crop]" for PNG block cropping)
 
 # 1. Spot hidden font risks (e.g. missing /ToUnicode) in 1–2s and get engine presets
-pdf-parse-guard probe path/to/book.pdf --engine docling
+pdf-parse-guard precheck path/to/book.pdf --engine docling
 
 # 2. Automatically pick the 6 riskiest pages and slice a mini-PDF for spot-checking
 pdf-parse-guard sample path/to/book.pdf --max-pages 6 --export-pdf sample.pdf
 
-# 3. Check parsed output; pass the 4–6 page sample.pdf for side-by-side HTML comparison (omit --pdf for standalone Markdown QA)
-pdf-parse-guard check path/to/parsed.md --pdf sample.pdf --engine mineru --lang en --html report.html --open
+# 3. Postcheck parsed output; pass the 4–6 page sample.pdf for side-by-side HTML comparison (omit --pdf for standalone Markdown QA)
+pdf-parse-guard postcheck path/to/parsed.md --pdf sample.pdf --engine mineru --lang en --html report.html --open
 ```
 
 #### Full CLI Reference
+
+> Primary v0.3 command names are shown below; legacy aliases (`probe` / `check` / `compare` / `iterate` / `evolve`) remain supported.
 
 ```bash
 # List all 32 built-in dual-perspective QA rules (supports --library and --action-class)
@@ -255,54 +257,54 @@ pdf-parse-guard rules
 # Generate your own editable TOML profile
 pdf-parse-guard init -o my_profile.toml
 
-# Probe font health and get engine-specific presets (choose ONE engine)
-pdf-parse-guard probe path/to/book.pdf --engine docling --config my_profile.toml
-pdf-parse-guard probe path/to/book.pdf --engine mineru --config my_profile.toml
+# Classify & precheck PDF font health with engine-specific presets (choose ONE engine)
+pdf-parse-guard precheck path/to/book.pdf --engine docling --config my_profile.toml
+pdf-parse-guard precheck path/to/book.pdf --engine mineru --config my_profile.toml
+
+# Thin single-engine run (add --dry-run to preview plan; never switches engines)
+pdf-parse-guard run path/to/book.pdf --engine docling -o ./out --dry-run
 
 # Automatically pick the 6 riskiest pages for spot-checking (optional mini-PDF)
 pdf-parse-guard sample path/to/book.pdf --max-pages 6 --export-pdf sample.pdf
 
-# Check parsed Markdown and open the side-by-side HTML report (--pdf, --json, and -o/--json-out are optional; UTF-8 JSON feeds directly into compare)
-pdf-parse-guard check path/to/parsed.md --pdf sample.pdf --engine mineru --lang en --html report.html --open -o run_a_summary.json
+# Postcheck parsed Markdown (HTML report defaults to off in VLM-driven loops; add --html --open for manual review)
+pdf-parse-guard postcheck path/to/parsed.md --pdf sample.pdf --engine mineru --lang en --html report.html --open -o run_a_summary.json
 
-# Compare two runs side by side
-pdf-parse-guard compare run_a_summary.json run_b_summary.json -o compare.md
+# Crop confirmed broken blocks (PNG rendering without --dry-run requires optional Pillow: pip install "pdf-parse-guard[crop]")
+pdf-parse-guard crop-blocks path/to/parsed.md --pdf sample.pdf --elements blocks.json -o patched.md
 
-# --- v0.2 Adaptive Iteration & Evolution (Docling and MinerU strictly separated) ---
+# Compare two postcheck reports side by side (pure table, no VLM)
+pdf-parse-guard compare-reports run_a_summary.json run_b_summary.json -o compare.md
+
+# --- Single-book adaptive loop & auxiliary tuning (Docling and MinerU strictly separated) ---
 # 1. Initialize a single-book state ledger (optional --mode light | balanced | thorough, default balanced; --tag helps detect split axes)
-pdf-parse-guard iterate init path/to/book.pdf --engine mineru --mode balanced --state book_state.json
+pdf-parse-guard loop init path/to/book.pdf --engine mineru --mode balanced --state book_state.json
 
 # 2. Sample unseen pages (auto-excludes seen_pages, shifts window per round, optional random slots)
 pdf-parse-guard sample path/to/book.pdf --state book_state.json --export-pdf round.pdf -o round_sample.json
 
-# 3. Parse externally + run check (optional --page-no preserves source page number), then record
-pdf-parse-guard check path/to/parsed.md --pdf round.pdf --page-no 12 --engine mineru -o round_summary.json
-pdf-parse-guard iterate record --state book_state.json --sample round_sample.json --summary round_summary.json --mode explore --bank mineru_bank.json
+# 3. Parse externally + run postcheck (optional --page-no preserves source page number), then record
+pdf-parse-guard postcheck path/to/parsed.md --pdf round.pdf --page-no 12 --engine mineru -o round_summary.json
+pdf-parse-guard loop record --state book_state.json --sample round_sample.json --summary round_summary.json --mode explore --bank mineru_bank.json
 
 # 4. Get next guided parameter trial (--optimize-speed probes one faster step after 0 WARN)
-pdf-parse-guard iterate search --state book_state.json
+pdf-parse-guard param-tune --state book_state.json
 
-# --- v0.3 intuitive commands (legacy probe / check / iterate / evolve remain supported) ---
-# Thin single-engine run (add --dry-run to preview plan; never switches engines)
-pdf-parse-guard run path/to/book.pdf --engine docling -o ./out --dry-run
-
-# Precheck & postcheck (HTML report defaults to off in VLM-driven loops; consume page_actions JSON)
-pdf-parse-guard precheck path/to/book.pdf --engine mineru
-pdf-parse-guard postcheck path/to/parsed.md --pdf sample.pdf --engine mineru -o post_summary.json
-
-# Two-stage dual-perspective generalization: per-page cache -> book-end merge & clear
+# --- Two-stage dual-perspective generalization, maintenance & community flywheel ---
+# Per-page cache -> book-end merge into formal dual library & clear cache
 pdf-parse-guard generalize first --cache book_cache.json --issues page_issues.json --secondary local_rules.json --engine docling
 pdf-parse-guard generalize merge --cache book_cache.json --secondary local_rules.json --book-id book_1 --toml-out local_rules.toml
 
 # Cross-book maintenance & sanitized community flywheel export
 pdf-parse-guard maintain sampling-priorities ./states/ --engine mineru --write-config my_profile.toml
+pdf-parse-guard maintain rules --now
 pdf-parse-guard export-contribution --secondary local_rules.json --profile my_profile.toml -o contrib.json --md-out pr_body.md
 
 # Optional: run engineering regression tests
 pytest -v
 ```
 
-#### Iteration Threshold Modes (`iterate init --mode`)
+#### Iteration Threshold Modes (`loop init --mode`)
 
 | Mode | `batch_size` | `K` (clean rounds) | Min coverage (pages / ratio) | `max_rounds` | `stagnation_rounds` | Use case |
 | --- | :---: | :---: | :---: | :---: | :---: | --- |
@@ -316,6 +318,7 @@ pytest -v
 
 | Project | Issue | Status (2026-12) | How `pdf-parse-guard` helps |
 | --- | --- | --- | --- |
+| Docling | [#6420](https://github.com/docling-project/docling/issues/6420) (author-filed: valid-looking silent swaps reported as `parse_score = 1.0`, minimal repro) | Open | Precheck adds ISO encoding-contradiction checks; postcheck cross-checks coded legacy glyph leaks (`legacy_glyph_leak`); fonts indistinguishable from metadata remain documented as visual/VLM review boundaries |
 | Docling | [#2963](https://github.com/docling-project/docling/issues/2963) | Open | Detects missing `/ToUnicode`, `/Type3`, and PUA (Private Use Area: non-standard font code points that often decode as garbled boxes) before parsing |
 | Docling | [#2737](https://github.com/docling-project/docling/issues/2737) | Closed | Post-parse Unicode/PUA QA + minimal fallback crops |
 | Docling | [#4082](https://github.com/docling-project/docling/issues/4082) | Closed | Emits constructor-safe `RapidOcrOptions(...)` Python snippets |
@@ -328,16 +331,16 @@ pytest -v
 
 - **Anonymized Docling `replace_broken_text_layer` A/B Report**: [benchmarks/experiments/docling_replace_broken_ab.md](benchmarks/experiments/docling_replace_broken_ab.md) (also confirms healthy native PDFs must stay on `do_ocr=False`, as `FULL_PAGE` was **48% slower** on the healthy control).
 - **Methodology & 52-sample Census**: [benchmarks/README.md](benchmarks/README.md) (strictly separates synthetic regression tests from real-world stats: `fallback_crop` `auto` flagged 27 true defects with **0 false-positive crops** on healthy large formulas).
-- **v0.2 Anonymized Multi-Round Validation**: 290-PDF preflight sweep (288/290 OK, ~30% broken text layers) plus separate MinerU and Docling multi-round runs validating unseen-round defect discovery, escalation + regression convergence, circuit-breaker tripping, and layer-aware taxonomy split detection; see [benchmarks/README.md](benchmarks/README.md) (distinct from the 64 synthetic `pytest` regression tests).
+- **v0.2 Anonymized Multi-Round Validation**: 290-PDF preflight sweep (288/290 OK, ~30% broken text layers) plus separate MinerU and Docling multi-round runs validating unseen-round defect discovery, escalation + regression convergence, circuit-breaker tripping, and layer-aware taxonomy split detection; see [benchmarks/README.md](benchmarks/README.md) (distinct from the 64 synthetic `pytest` regression tests at v0.2).
 - **v0.3 Source-PDF Protocol Audit & Offline Re-Audit (Anonymized)**:
-  - Audited on 290 local PDFs (288 OK): keeping the 14-family font regex (63 hits), the new ISO contradiction precheck hit **6 genuine math/symbol books (+4 unique, 2 `native -> broken` flips, 0 normal-body false alarms)**; coded legacy `/Differences` (16 hits) stays warning/sampling-weighted while postcheck `legacy_glyph_leak` cross-checks literal leaks without falsely flipping diagram fonts such as `LCIRCLE10`.
+  - Audited on 290 local PDFs (288 OK): keeping the 14-family font regex (63 hits), the new ISO contradiction precheck hit **6 genuine math/symbol books (+4 unique, 2 `native -> broken` flips, 0 normal-body false alarms)** (inspired by `@starry-cpu`'s font audit in [docling#6420](https://github.com/docling-project/docling/issues/6420)); coded legacy `/Differences` (16 hits) stays warning/sampling-weighted while postcheck `legacy_glyph_leak` cross-checks literal leaks without falsely flipping diagram fonts such as `LCIRCLE10`.
   - Re-audited across **704** saved real `.md` outputs: `page_actions` cleanly separated `pass` (444), `review_hint` (203), `crop_block` (34), and `ocr_page` (23); unifying `runaway` (`20 -> 10`) added **0 new false alarms** and downgrading smart quotes in `code_damage` cleared **3 false warnings**.
   - Engineering regression suite (synthetic, not a real-world accuracy benchmark): **`100 pytest passed`**.
 - **EN / DE / ZH Open-License Demo Sources**: [benchmarks/public_demos/README.md](benchmarks/public_demos/README.md).
 
 ## Known Limitations & Downstream Defense Patch
 
-0. **80/20 Positioning (no absolute quality guarantee)**: Designed to leverage ~20% effort in spot-checking and generalization for 80%+ payoff on everyday parsing quality and usability. Do **not** rely on it alone for zero-tolerance finance or legal tasks — 100% page-by-page verification defeats the token-saving purpose of converting PDFs to Markdown.
+0. **80/20 Positioning (no absolute quality guarantee)**: Designed to leverage ~20% effort in spot-checking and generalization for 80%+ payoff on common engine presets and silent parsing errors. Do **not** rely on it alone for zero-tolerance finance or legal tasks — 100% page-by-page verification defeats the token-saving purpose of converting PDFs to Markdown.
 1. **Docling flattened inline math (detected, not auto-fixed)**: Operators such as `∫`, `∑`, `∏`, and `√` may remain as plain Unicode outside `$...$`. The `inline_math_flattened` rule emits a `WARN` for review, but does not rewrite LaTeX automatically. *(By contrast, displaced inline math pulled to paragraph end on legacy font pages was resolved in our A/B test when routing `layer=broken` to `OcrMode.FULL_PAGE`.)*
 2. **Subtle OCR confusions under `FULL_PAGE`**: Even after missing-`/ToUnicode` remaps are fixed, OCR can still confuse look-alike characters (e.g., subscript `0` vs letter `o`).
 3. **Heuristic genre/language detection**: Sample-based guesses are overridable via `--lang`, `--genre`, or your TOML profile.
