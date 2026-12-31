@@ -3,12 +3,14 @@ from __future__ import annotations
 
 import json
 import subprocess
+import zipfile
 from pathlib import Path
 
 import pytest
 from pypdf import PdfWriter
 from pypdf.generic import ArrayObject, DecodedStreamObject, DictionaryObject, NameObject, NumberObject
 
+import pdf_parse_guard
 from pdf_parse_guard.cli import main
 from pdf_parse_guard.contribute import check_bundle_privacy_clean
 from pdf_parse_guard.runner import execute_single_engine_run
@@ -243,6 +245,95 @@ def test_crop_blocks_cli_replaces_only_broken_formula(tmp_path: Path, capsys: py
     assert main(["crop-blocks", str(md_in), "--pdf", str(pdf), "--elements", str(elems_json), "-o", str(md_out), "--dry-run", "--json"]) == 0
     rep = json.loads(capsys.readouterr().out)
     assert rep["replaced"] == 1
+    out_text = md_out.read_text(encoding="utf-8")
+    assert "<!-- fallback: formula contains \\intertext -->" in out_text
+    assert good_tex in out_text
+
+
+def test_version_matches_and_cli_version_flag(capsys: pytest.CaptureFixture[str]) -> None:
+    assert pdf_parse_guard.__version__ == "0.3.0"
+    with pytest.raises(SystemExit) as exc:
+        main(["--version"])
+    assert exc.value.code == 0
+    assert "0.3.0" in capsys.readouterr().out
+
+
+def test_run_mineru_zip_extraction_and_engine_bin(tmp_path: Path) -> None:
+    pdf = _make_native_diff_pdf(tmp_path / "native_diff.pdf", with_tounicode=False)
+    out_real = tmp_path / "mineru_out"
+    seen_cmds: list[list[str]] = []
+
+    def fake_mineru(cmd: list[str]) -> subprocess.CompletedProcess[str]:
+        seen_cmds.append(cmd)
+        out_zip = Path(cmd[cmd.index("-o") + 1])
+        out_zip.parent.mkdir(parents=True, exist_ok=True)
+        md_content = "Equation bn HS11005 0.\n" if len(seen_cmds) == 1 else "Equation clean.\n"
+        with zipfile.ZipFile(out_zip, "w") as zf:
+            zf.writestr("markdown.md", md_content)
+        return subprocess.CompletedProcess(cmd, 0, stdout="", stderr="")
+
+    meta = execute_single_engine_run(
+        pdf,
+        engine="mineru",
+        engine_bin="/opt/mineru-kit",
+        out_dir=out_real,
+        cmd_runner=fake_mineru,
+    )
+    assert seen_cmds[0][0] == "/opt/mineru-kit"
+    assert meta["engine_bin"] == "/opt/mineru-kit"
+    assert meta["stage1_md"] is not None and "_extracted" in meta["stage1_md"]
+    assert meta["postcheck_ocr_pages"] == [1]
+    assert meta["postcheck_ocr_scope"] == "pdf_font_located"
+    assert meta["rerun_mode"] == "subset_ocr"
+    assert meta["ocr_md"] is not None and "_extracted" in meta["ocr_md"]
+
+
+def test_run_stage2_ocr_failure_raises_and_records_ocr_error(tmp_path: Path) -> None:
+    pdf = _make_native_diff_pdf(tmp_path / "native_diff.pdf", with_tounicode=False)
+    out_real = tmp_path / "fail_out"
+    calls = 0
+
+    def fake_runner(cmd: list[str]) -> subprocess.CompletedProcess[str]:
+        nonlocal calls
+        calls += 1
+        if calls == 1:
+            out_real.mkdir(parents=True, exist_ok=True)
+            (out_real / "native_diff.md").write_text("Equation bn HS11005 0.\n", encoding="utf-8")
+            return subprocess.CompletedProcess(cmd, 0, stdout="", stderr="")
+        return subprocess.CompletedProcess(cmd, 1, stdout="", stderr="OCR boom")
+
+    with pytest.raises(RuntimeError, match="OCR rerun failed"):
+        execute_single_engine_run(pdf, engine="docling", out_dir=out_real, cmd_runner=fake_runner)
+
+    saved_meta = json.loads((out_real / "_run_meta.json").read_text(encoding="utf-8"))
+    assert "OCR boom" in (saved_meta.get("ocr_error") or "")
+    assert saved_meta["rerun_mode"] == "subset_ocr"
+
+
+def test_crop_blocks_cli_renders_png_when_pillow_available(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
+    pytest.importorskip("PIL")
+    pdf = _make_blank_pdf(tmp_path / "p.pdf")
+    bad_tex = "a \\intertext{swallowed} b"
+    good_tex = r"\int_0^1 x^2 dx = \frac{1}{3}"
+    md_in = tmp_path / "in.md"
+    md_out = tmp_path / "out.md"
+    elems_json = tmp_path / "elems.json"
+    md_in.write_text(f"$${bad_tex}$$\n\n$${good_tex}$$\n", encoding="utf-8")
+    elems_json.write_text(
+        json.dumps(
+            [
+                {"label": "formula", "page_no": 1, "bbox": [0.1, 0.1, 0.6, 0.25], "text": bad_tex},
+                {"label": "formula", "page_no": 1, "bbox": [0.1, 0.4, 0.8, 0.6], "text": good_tex},
+            ]
+        ),
+        encoding="utf-8",
+    )
+
+    assert main(["crop-blocks", str(md_in), "--pdf", str(pdf), "--elements", str(elems_json), "-o", str(md_out), "--json"]) == 0
+    rep = json.loads(capsys.readouterr().out)
+    assert rep["replaced"] == 1
+    png_path = tmp_path / "images" / "crop_formula_p1_1.png"
+    assert png_path.is_file() and png_path.stat().st_size > 0
     out_text = md_out.read_text(encoding="utf-8")
     assert "<!-- fallback: formula contains \\intertext -->" in out_text
     assert good_tex in out_text

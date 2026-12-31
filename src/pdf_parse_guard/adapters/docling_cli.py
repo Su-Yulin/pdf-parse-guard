@@ -17,13 +17,17 @@ def build_docling_hint(pdf_path: str | Path, preset: dict[str, Any]) -> list[str
     if not preset.get("do_ocr", False):
         cmd.append("--no-ocr")
     else:
-        cmd.append("--ocr")
+        cmd.extend(["--ocr", "--ocr-engine", "rapidocr"])
         if preset.get("ocr_lang"):
             cmd.extend(["--ocr-lang", ",".join(preset["ocr_lang"])])
         if preset.get("ocr_mode") == "full_page":
-            cmd.append("--force-ocr")
+            cmd.extend(["--ocr-mode", "full_page"])
+        if preset.get("replace_broken_text_layer", False):
+            cmd.append("--replace-broken-text-layer")
     if preset.get("do_table_structure", True):
         cmd.extend(["--table-mode", str(preset.get("table_mode", "accurate"))])
+    else:
+        cmd.append("--no-tables")
     if preset.get("do_formula_enrichment", False):
         cmd.append("--enrich-formula")
     if preset.get("do_code_enrichment", False):

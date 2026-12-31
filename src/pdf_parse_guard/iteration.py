@@ -23,7 +23,9 @@ def _detect_guard_provenance() -> tuple[str, str | None]:
     try:
         gv = pkg_version("pdf-parse-guard")
     except PackageNotFoundError:
-        gv = "0.2.3"
+        from . import __version__
+
+        gv = __version__
     commit: str | None = None
     try:
         repo_root = Path(__file__).resolve().parents[2]

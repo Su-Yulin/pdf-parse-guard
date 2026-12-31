@@ -146,12 +146,25 @@ def test_docling_hint_uses_convert_subcommand() -> None:
 
     cmd_ocr = build_docling_hint(
         "book.pdf",
-        {"do_ocr": True, "ocr_lang": ["en"], "ocr_mode": "full_page", "do_formula_enrichment": True},
+        {
+            "do_ocr": True,
+            "ocr_lang": ["en"],
+            "ocr_mode": "full_page",
+            "replace_broken_text_layer": True,
+            "do_table_structure": False,
+            "do_formula_enrichment": True,
+        },
     )
     assert cmd_ocr[1] == "convert"
     assert "--ocr" in cmd_ocr
+    ocr_engine_idx = cmd_ocr.index("--ocr-engine")
+    assert cmd_ocr[ocr_engine_idx + 1] == "rapidocr"
     assert "--ocr-lang" in cmd_ocr and "en" in cmd_ocr
-    assert "--force-ocr" in cmd_ocr
+    ocr_mode_idx = cmd_ocr.index("--ocr-mode")
+    assert cmd_ocr[ocr_mode_idx + 1] == "full_page"
+    assert "--force-ocr" not in cmd_ocr
+    assert "--replace-broken-text-layer" in cmd_ocr
+    assert "--no-tables" in cmd_ocr
     assert "--enrich-formula" in cmd_ocr
 
 

@@ -11,6 +11,7 @@ import sys
 from pathlib import Path
 from typing import Any
 
+from . import __version__
 from .adapters.docling_cli import build_docling_hint, build_docling_python_snippet
 from .adapters.mineru_cli import build_mineru_hint
 from .compare import build_comparison_report, load_summary_items
@@ -765,6 +766,7 @@ def _cmd_run(args: argparse.Namespace) -> int:
         genre=args.genre,
         dry_run=args.dry_run,
         max_ocr_ratio=args.max_ocr_ratio,
+        engine_bin=args.engine_bin,
     )
     if args.json:
         print(json.dumps(meta, indent=2, ensure_ascii=False))
@@ -849,6 +851,7 @@ def build_parser() -> argparse.ArgumentParser:
         prog="pdf-parse-guard",
         description="Preflight font probe, invariant QA, adaptive iteration, and crop fallback guard for PDF parsers.",
     )
+    ap.add_argument("-V", "--version", action="version", version=f"%(prog)s {__version__}")
     sub = ap.add_subparsers(dest="command", required=True)
 
     p_init = sub.add_parser("init", help="Generate an editable TOML profile config for your hardware/workflow.")
@@ -893,6 +896,7 @@ def build_parser() -> argparse.ArgumentParser:
     p_run.add_argument("--layer", choices=["native", "broken", "scan"])
     p_run.add_argument("--genre", help="Override detected genre.")
     p_run.add_argument("--max-ocr-ratio", type=float, default=0.40, help="Escalate to full OCR if triggered pages exceed this ratio.")
+    p_run.add_argument("--engine-bin", default=None, help="Optional explicit path to external docling or mineru-kit executable.")
     p_run.add_argument("--dry-run", action="store_true", help="Emit single-engine plan and _run_meta.json without invoking external parser CLI.")
     p_run.add_argument("--json", action="store_true")
     p_run.set_defaults(func=_cmd_run)
