@@ -9,6 +9,7 @@ from typing import Any, Iterable
 
 import pypdfium2 as pdfium
 from pypdf import PdfReader
+from pypdf.generic import ContentStream, NameObject
 
 from .config import GuardProfile, load_profile
 from .taxonomy import detect_genre_from_taxonomy, resolve_inherited_section
@@ -16,6 +17,34 @@ from .taxonomy import detect_genre_from_taxonomy, resolve_inherited_section
 # Generic proprietary/legacy math fonts commonly shipped without /ToUnicode CMaps.
 PROPRIETARY_MATH_FONT_RE = re.compile(
     r"(?i)(mathematicalpi|pearsonmathpro|mathtime|mtsyn|mtex|mtmi|rmtmi|mtsy|mtextra|mt\s*extra|advps|advpi|euclid|lucidanewmath)"
+)
+
+# ISO 32000-1 Table 111 Standard 14 fonts and simple-font protocol constants.
+STANDARD_14_FONTS: frozenset[str] = frozenset(
+    {
+        "Times-Roman",
+        "Times-Bold",
+        "Times-Italic",
+        "Times-BoldItalic",
+        "Helvetica",
+        "Helvetica-Bold",
+        "Helvetica-Oblique",
+        "Helvetica-BoldOblique",
+        "Courier",
+        "Courier-Bold",
+        "Courier-Oblique",
+        "Courier-BoldOblique",
+        "Symbol",
+        "ZapfDingbats",
+    }
+)
+SIMPLE_FONT_SUBTYPES: frozenset[str] = frozenset({"/Type1", "/TrueType", "/MMType1"})
+PREDEFINED_LATIN_ENCODINGS: frozenset[str] = frozenset({"/WinAnsiEncoding", "/MacRomanEncoding"})
+_SUBSET_PREFIX_RE = re.compile(r"^[A-Z]{6}\+")
+# Legacy/internal coded glyph names (e.g. HS11005, H17039, C212, a105, g86, afii9838, DC2).
+_CODED_LEGACY_GLYPH_RE = re.compile(
+    r"^(?:[A-Za-z]{1,4}\d{2,}|(?:glyph|cid|index|sym|math|char|gl|afii)_?\d+|[A-Z]{1,2}\d+|g\d+)$",
+    re.IGNORECASE,
 )
 
 _DE_STOPWORDS_RE = re.compile(
@@ -142,6 +171,107 @@ def _count_tiny_inline_images(
     return cnt
 
 
+def _strip_subset_prefix(base_font: str) -> str:
+    return _SUBSET_PREFIX_RE.sub("", base_font.lstrip("/").strip())
+
+
+def _extract_encoding_info(fobj: Any) -> dict[str, Any]:
+    """Safely inspect a simple font's /Encoding dictionary or predefined encoding name."""
+    enc_kind = "omitted"
+    base_enc = ""
+    diffs: list[str] = []
+    parse_err = False
+    if "/Encoding" not in fobj:
+        return {
+            "enc_kind": enc_kind,
+            "base_enc": base_enc,
+            "differences": diffs,
+            "has_nonempty_diff": False,
+            "parse_err": False,
+        }
+    try:
+        enc_raw = fobj.get("/Encoding")
+        enc_obj = enc_raw.get_object() if hasattr(enc_raw, "get_object") else enc_raw
+        if isinstance(enc_obj, (NameObject, str)):
+            enc_kind = str(enc_obj)
+            base_enc = enc_kind
+        elif hasattr(enc_obj, "get"):
+            enc_kind = "dict"
+            be = enc_obj.get("/BaseEncoding")
+            base_enc = str(be) if be is not None else ""
+            raw_diff = enc_obj.get("/Differences")
+            if raw_diff is not None:
+                diff_arr = raw_diff.get_object() if hasattr(raw_diff, "get_object") else raw_diff
+                for entry in diff_arr:
+                    val = entry.get_object() if hasattr(entry, "get_object") else entry
+                    if isinstance(val, int) and not isinstance(val, bool):
+                        continue
+                    gname = str(val).lstrip("/")
+                    if gname:
+                        diffs.append(gname)
+        else:
+            parse_err = True
+    except Exception:
+        parse_err = True
+    return {
+        "enc_kind": enc_kind,
+        "base_enc": base_enc,
+        "differences": diffs,
+        "has_nonempty_diff": bool(diffs),
+        "parse_err": parse_err,
+    }
+
+
+def _string_operand_has_visible(operand: Any) -> bool:
+    """Return True if a PDF string operand contains a non-whitespace byte (0x01..0x08 count as visible)."""
+    try:
+        if isinstance(operand, (bytes, bytearray)):
+            raw = bytes(operand)
+        elif hasattr(operand, "original_bytes"):
+            raw = bytes(operand.original_bytes)
+        else:
+            raw = str(operand).encode("latin-1", errors="ignore")
+    except Exception:
+        return False
+    return any(b not in (0x20, 0x09, 0x0A, 0x0D, 0x0C, 0x00) for b in raw)
+
+
+def _find_drawn_font_keys(page: Any, reader: PdfReader) -> tuple[set[str], bool]:
+    """Return (font_keys_drawing_visible_chars, fail_closed) from a page's content stream."""
+    drawn: set[str] = set()
+    try:
+        if "/Contents" not in page:
+            return drawn, False
+        contents = page.get_contents()
+        if contents is None:
+            return drawn, False
+        cs = ContentStream(contents, reader)
+        cur_font: str | None = None
+        stack: list[str | None] = []
+        for operands, operator in cs.operations:
+            op = operator if isinstance(operator, bytes) else bytes(operator)
+            if op == b"q":
+                stack.append(cur_font)
+            elif op == b"Q":
+                cur_font = stack.pop() if stack else None
+            elif op == b"Tf" and operands:
+                cur_font = str(operands[0])
+            elif op in (b"Tj", b"'", b'"') and operands and cur_font:
+                target = operands[-1] if op == b'"' else operands[0]
+                if _string_operand_has_visible(target):
+                    drawn.add(cur_font)
+            elif op == b"TJ" and operands and cur_font:
+                arr = operands[0]
+                if isinstance(arr, list):
+                    for item in arr:
+                        if not isinstance(item, (int, float)) and _string_operand_has_visible(item):
+                            drawn.add(cur_font)
+                            break
+        return drawn, False
+    except Exception:
+        return set(), True
+
+
 def probe_pdf_page_meta(
     reader: PdfReader,
     page_idx: int,
@@ -151,8 +281,11 @@ def probe_pdf_page_meta(
     inline_img_max_height_px: int = 48,
     inline_img_max_width_px: int = 400,
 ) -> tuple[dict[str, Any], dict[str, int]]:
-    """Inspect a single PDF page's font table (missing /ToUnicode, Type3, PUA), inline images, and annotations."""
+    """Inspect a single PDF page's font table (legacy math fonts, ISO protocol checks, Type3, PUA), inline images, and annotations."""
     no_tu_prop: list[str] = []
+    no_tu_sym_latin: list[str] = []
+    no_tu_diff_coded_fonts: list[str] = []
+    no_tu_diff_coded_glyphs: list[str] = []
     type3: list[str] = []
     annots: dict[str, int] = {}
     pua_ratio = 0.0
@@ -173,17 +306,81 @@ def probe_pdf_page_meta(
         if res:
             fonts = res.get_object().get("/Font")
             if fonts:
-                for _, fref in fonts.get_object().items():
+                fonts_obj = fonts.get_object()
+                parsed_fonts: list[dict[str, Any]] = []
+                base_sigs: dict[str, set[tuple[str, bool, str]]] = {}
+                for fkey, fref in fonts_obj.items():
                     try:
                         fobj = fref.get_object()
                     except Exception:
                         continue
                     base = str(fobj.get("/BaseFont", ""))
                     subtype = str(fobj.get("/Subtype", ""))
+                    has_tu = "/ToUnicode" in fobj
                     if subtype == "/Type3":
                         type3.append(base or "<Type3>")
-                    if "/ToUnicode" not in fobj and PROPRIETARY_MATH_FONT_RE.search(base):
+                    if not has_tu and PROPRIETARY_MATH_FONT_RE.search(base):
                         no_tu_prop.append(base)
+
+                    flags: int | None = None
+                    try:
+                        fd_ref = fobj.get("/FontDescriptor")
+                        if fd_ref is not None:
+                            raw_flags = fd_ref.get_object().get("/Flags")
+                            if raw_flags is not None:
+                                flags = int(raw_flags)
+                    except Exception:
+                        flags = None
+
+                    enc = _extract_encoding_info(fobj)
+                    base_sigs.setdefault(base, set()).add((subtype, has_tu, enc["enc_kind"]))
+                    parsed_fonts.append(
+                        {
+                            "key": str(fkey),
+                            "base": base,
+                            "base_clean": _strip_subset_prefix(base),
+                            "subtype": subtype,
+                            "has_tu": has_tu,
+                            "flags": flags,
+                            "enc": enc,
+                        }
+                    )
+
+                ambig_bases = {b for b, sigs in base_sigs.items() if len(sigs) > 1}
+                # Only parse the content stream when at least one simple non-Std14 font lacks /ToUnicode.
+                candidates = [
+                    fi
+                    for fi in parsed_fonts
+                    if not fi["has_tu"]
+                    and fi["subtype"] in SIMPLE_FONT_SUBTYPES
+                    and fi["base_clean"] not in STANDARD_14_FONTS
+                    and fi["base"] not in ambig_bases
+                    and not fi["enc"]["parse_err"]
+                ]
+                if candidates:
+                    drawn_keys, stream_err = _find_drawn_font_keys(page, reader)
+                    if not stream_err:
+                        for fi in candidates:
+                            if fi["key"] not in drawn_keys:
+                                continue
+                            enc = fi["enc"]
+                            label = fi["base_clean"] or fi["base"]
+                            flags = fi["flags"]
+                            # S1: ISO 32000-1 contradiction (Symbolic && !Nonsymbolic + predefined Latin encoding, no /Differences).
+                            if (
+                                flags is not None
+                                and (flags & 4) != 0
+                                and (flags & 32) == 0
+                                and enc["base_enc"] in PREDEFINED_LATIN_ENCODINGS
+                                and not enc["has_nonempty_diff"]
+                            ):
+                                no_tu_sym_latin.append(label)
+                            # S2_coded: unmapped non-empty /Differences carrying coded legacy glyph names.
+                            if enc["has_nonempty_diff"]:
+                                coded = [g for g in enc["differences"] if _CODED_LEGACY_GLYPH_RE.match(g)]
+                                if coded:
+                                    no_tu_diff_coded_fonts.append(label)
+                                    no_tu_diff_coded_glyphs.extend(coded)
         ann = page.get("/Annots")
         if ann:
             for aref in ann.get_object():
@@ -197,6 +394,9 @@ def probe_pdf_page_meta(
         pass
     font_stats = {
         "no_tounicode_proprietary": sorted(set(no_tu_prop)),
+        "no_tounicode_symbolic_latin": sorted(set(no_tu_sym_latin)),
+        "no_tounicode_diff_coded_fonts": sorted(set(no_tu_diff_coded_fonts)),
+        "no_tounicode_diff_coded_glyphs": sorted(set(no_tu_diff_coded_glyphs)),
         "type3_fonts": sorted(set(type3)),
         "pua_ratio": round(pua_ratio, 5),
         "pua_decorative_only": pua_deco_only,
@@ -204,6 +404,61 @@ def probe_pdf_page_meta(
         "tiny_inline_images": tiny_inline_imgs,
     }
     return font_stats, annots
+
+
+def aggregate_pdf_page_meta(
+    pdf_path: str | Path,
+    *,
+    max_pages: int = 12,
+    pua_bullet_max_unique: int = 2,
+) -> tuple[dict[str, Any], dict[str, int]]:
+    """Aggregate font_stats and annot_stats across up to `max_pages` pages (for `check --pdf`)."""
+    prop_all: set[str] = set()
+    sym_latin_all: set[str] = set()
+    diff_coded_fonts_all: set[str] = set()
+    diff_coded_glyphs_all: set[str] = set()
+    type3_all: set[str] = set()
+    annots_all: dict[str, int] = {}
+    max_pua_ratio = 0.0
+    max_pua_unique = 0
+    saw_non_deco = False
+    saw_deco = False
+    max_inline_imgs = 0
+    try:
+        reader = PdfReader(str(Path(pdf_path).expanduser().resolve()))
+        count = min(len(reader.pages), max(1, max_pages))
+        for idx in range(count):
+            fs, ann = probe_pdf_page_meta(reader, idx, pua_bullet_max_unique=pua_bullet_max_unique)
+            prop_all.update(fs["no_tounicode_proprietary"])
+            sym_latin_all.update(fs["no_tounicode_symbolic_latin"])
+            diff_coded_fonts_all.update(fs["no_tounicode_diff_coded_fonts"])
+            diff_coded_glyphs_all.update(fs["no_tounicode_diff_coded_glyphs"])
+            type3_all.update(fs["type3_fonts"])
+            p_pua = float(fs["pua_ratio"])
+            if p_pua >= max_pua_ratio:
+                max_pua_ratio = p_pua
+            max_pua_unique = max(max_pua_unique, int(fs["pua_unique"]))
+            if p_pua > 0:
+                if fs["pua_decorative_only"]:
+                    saw_deco = True
+                else:
+                    saw_non_deco = True
+            max_inline_imgs = max(max_inline_imgs, int(fs["tiny_inline_images"]))
+            for k, v in ann.items():
+                annots_all[k] = annots_all.get(k, 0) + v
+    except Exception:
+        pass
+    return {
+        "no_tounicode_proprietary": sorted(prop_all),
+        "no_tounicode_symbolic_latin": sorted(sym_latin_all),
+        "no_tounicode_diff_coded_fonts": sorted(diff_coded_fonts_all),
+        "no_tounicode_diff_coded_glyphs": sorted(diff_coded_glyphs_all),
+        "type3_fonts": sorted(type3_all),
+        "pua_ratio": round(max_pua_ratio, 5),
+        "pua_decorative_only": saw_deco and not saw_non_deco,
+        "pua_unique": max_pua_unique,
+        "tiny_inline_images": max_inline_imgs,
+    }, annots_all
 
 
 def detect_pdf_profile(
@@ -238,6 +493,9 @@ def detect_pdf_profile(
         texts: list[str] = []
         landscape_cnt = 0
         prop_fonts_all: set[str] = set()
+        sym_latin_fonts_all: set[str] = set()
+        diff_coded_fonts_all: set[str] = set()
+        diff_coded_glyphs_all: set[str] = set()
         type3_all: set[str] = set()
         annots_all: dict[str, int] = {}
         max_pua_ratio = 0.0
@@ -272,6 +530,9 @@ def detect_pdf_profile(
                 inline_img_max_width_px=inline_img_max_w,
             )
             prop_fonts_all.update(fs["no_tounicode_proprietary"])
+            sym_latin_fonts_all.update(fs["no_tounicode_symbolic_latin"])
+            diff_coded_fonts_all.update(fs["no_tounicode_diff_coded_fonts"])
+            diff_coded_glyphs_all.update(fs["no_tounicode_diff_coded_glyphs"])
             type3_all.update(fs["type3_fonts"])
             p_pua = fs["pua_ratio"]
             max_pua_ratio = max(max_pua_ratio, p_pua)
@@ -295,6 +556,7 @@ def detect_pdf_profile(
             p_is_broken = (
                 p_bad_ratio > bad_ratio_thresh
                 or bool(fs["no_tounicode_proprietary"])
+                or bool(fs["no_tounicode_symbolic_latin"])
                 or (p_pua > pua_thresh and not fs["pua_decorative_only"])
                 or p_has_inline_img_math
             )
@@ -316,6 +578,10 @@ def detect_pdf_profile(
     font_warnings: list[str] = []
     if prop_fonts_all:
         font_warnings.append(f"proprietary_math_font_no_tounicode({len(prop_fonts_all)})")
+    if sym_latin_fonts_all:
+        font_warnings.append(f"symbolic_latin_no_tounicode({len(sym_latin_fonts_all)})")
+    if diff_coded_fonts_all:
+        font_warnings.append(f"legacy_diff_glyphs_no_tounicode({len(diff_coded_fonts_all)})")
     if type3_all:
         font_warnings.append(f"type3_fonts({len(type3_all)})")
     if max_pua_ratio > pua_thresh:
@@ -357,6 +623,9 @@ def detect_pdf_profile(
         "ocr_candidate_pages": sorted(ocr_candidate_pages),
         "font_warnings": font_warnings,
         "proprietary_math_fonts": sorted(prop_fonts_all),
+        "symbolic_latin_no_tounicode_fonts": sorted(sym_latin_fonts_all),
+        "legacy_diff_coded_fonts": sorted(diff_coded_fonts_all),
+        "legacy_diff_coded_glyphs": sorted(diff_coded_glyphs_all),
         "type3_fonts": sorted(type3_all),
         "max_pua_ratio": round(max_pua_ratio, 5),
         "annotations": annots_all,
@@ -647,6 +916,12 @@ def pick_sample_pages(
             if fs["no_tounicode_proprietary"]:
                 reasons.append(f"no_tounicode_math_font({len(fs['no_tounicode_proprietary'])})")
                 risk += 100.0 + 10.0 * len(fs["no_tounicode_proprietary"])
+            if fs["no_tounicode_symbolic_latin"]:
+                reasons.append(f"symbolic_latin_no_tounicode({len(fs['no_tounicode_symbolic_latin'])})")
+                risk += 100.0 + 10.0 * len(fs["no_tounicode_symbolic_latin"])
+            if fs["no_tounicode_diff_coded_fonts"]:
+                reasons.append(f"legacy_diff_glyphs_no_tounicode({len(fs['no_tounicode_diff_coded_fonts'])})")
+                risk += 80.0 + 5.0 * len(fs["no_tounicode_diff_coded_fonts"])
             if fs["type3_fonts"]:
                 reasons.append(f"type3_font({len(fs['type3_fonts'])})")
                 risk += 60.0

@@ -4,7 +4,7 @@ from __future__ import annotations
 import re
 from typing import Any
 
-from .base import INFO, WARN, Finding, Rule, RuleRegistry
+from .base import ACTION_HARD_PAGE, ACTION_REVIEW_HINT, INFO, LIBRARY_POSTCHECK, WARN, Finding, Rule, RuleRegistry
 from .common import math_scope, snippets
 from .context import PageContext
 
@@ -65,7 +65,7 @@ def _rule_dict_entry_conservation(ctx: PageContext, params: dict[str, Any]) -> l
 
 
 def register_mineru_rules(registry: RuleRegistry) -> None:
-    registry.register(Rule("math_split_mineru", "formula", WARN, "Detect split display equations (downgrades \\tag{} continuations to info).", _rule_math_split_mineru, engines=("mineru",), layer="formula_prose"))
-    registry.register(Rule("middle_asset_integrity", "page", WARN, "Verify middle_json equation/table crop image paths exist.", _rule_middle_asset_integrity, engines=("mineru",), layer="asset_integrity"))
-    registry.register(Rule("split_numbers", "formula", INFO, "Flag space-separated digits inside math mode.", _rule_split_numbers, engines=("mineru",), layer="serialization"))
-    registry.register(Rule("entry_loss", "prose", WARN, "Check dictionary dotted-headword conservation.", _rule_dict_entry_conservation, engines=("mineru",), genres=("dictionary",), layer="layout_order"))
+    registry.register(Rule("math_split_mineru", "formula", WARN, "Detect split display equations (downgrades \\tag{} continuations to info).", _rule_math_split_mineru, engines=("mineru",), layer="formula_prose", library=LIBRARY_POSTCHECK, action_class=ACTION_REVIEW_HINT))
+    registry.register(Rule("middle_asset_integrity", "page", WARN, "Verify middle_json equation/table crop image paths exist.", _rule_middle_asset_integrity, engines=("mineru",), layer="asset_integrity", library=LIBRARY_POSTCHECK, action_class=ACTION_HARD_PAGE))
+    registry.register(Rule("split_numbers", "formula", INFO, "Flag space-separated digits inside math mode.", _rule_split_numbers, engines=("mineru",), layer="serialization", library=LIBRARY_POSTCHECK, action_class=ACTION_REVIEW_HINT))
+    registry.register(Rule("entry_loss", "prose", WARN, "Check dictionary dotted-headword conservation.", _rule_dict_entry_conservation, engines=("mineru",), genres=("dictionary",), layer="layout_order", library=LIBRARY_POSTCHECK, action_class=ACTION_REVIEW_HINT))

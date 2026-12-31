@@ -22,13 +22,13 @@ def _make_blank_pdf(path: Path) -> Path:
     return path
 
 
-def test_rules_json_outputs_31_items(capsys: pytest.CaptureFixture[str]) -> None:
+def test_rules_json_outputs_32_items(capsys: pytest.CaptureFixture[str]) -> None:
     rc = main(["rules", "--json"])
     assert rc == 0
     data = json.loads(capsys.readouterr().out)
     assert isinstance(data, list)
-    assert len(data) == 31
-    assert {"rule_id", "scope", "default_severity", "engines", "description"} <= set(data[0].keys())
+    assert len(data) == 32
+    assert {"rule_id", "scope", "default_severity", "library", "action_class", "engines", "description"} <= set(data[0].keys())
 
 
 def test_init_hint_includes_engine(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
@@ -282,3 +282,91 @@ def test_proprietary_math_font_regex_matches_mtsyn() -> None:
     assert PROPRIETARY_MATH_FONT_RE.search("/MTSYN")
     assert PROPRIETARY_MATH_FONT_RE.search("/ABCDEF+MTEX")
     assert not PROPRIETARY_MATH_FONT_RE.search("/Helvetica")
+
+
+def _make_diff_glyph_pdf(path: Path, *, with_tounicode: bool) -> Path:
+    from pypdf.generic import ArrayObject, DecodedStreamObject, DictionaryObject, NameObject, NumberObject
+
+    writer = PdfWriter()
+    page = writer.add_blank_page(width=612, height=792)
+    fd = writer._add_object(
+        DictionaryObject(
+            {
+                NameObject("/Type"): NameObject("/FontDescriptor"),
+                NameObject("/FontName"): NameObject("/ABCDEF+SyntheticLegacy"),
+                NameObject("/Flags"): NumberObject(4),
+            }
+        )
+    )
+    enc = writer._add_object(
+        DictionaryObject(
+            {
+                NameObject("/Type"): NameObject("/Encoding"),
+                NameObject("/Differences"): ArrayObject([NumberObject(2), NameObject("/HS11005"), NameObject("/H17039")]),
+            }
+        )
+    )
+    font = DictionaryObject(
+        {
+            NameObject("/Type"): NameObject("/Font"),
+            NameObject("/Subtype"): NameObject("/TrueType"),
+            NameObject("/BaseFont"): NameObject("/ABCDEF+SyntheticLegacy"),
+            NameObject("/Encoding"): enc,
+            NameObject("/FontDescriptor"): fd,
+        }
+    )
+    if with_tounicode:
+        tu = DecodedStreamObject()
+        tu.set_data(b"begincmap\n<02> <2260>\n<03> <00D7>\nendcmap\n")
+        font[NameObject("/ToUnicode")] = writer._add_object(tu)
+    page[NameObject("/Resources")] = DictionaryObject(
+        {NameObject("/Font"): DictionaryObject({NameObject("/M1"): writer._add_object(font)})}
+    )
+    stream = DecodedStreamObject()
+    stream.set_data(b"BT /M1 12 Tf 60 700 Td <0203> Tj ET")
+    page[NameObject("/Contents")] = writer._add_object(stream)
+    with open(path, "wb") as f:
+        writer.write(f)
+    return path
+
+
+def test_check_with_pdf_wires_font_stats_and_detects_legacy_glyph_leak(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    bad_pdf = _make_diff_glyph_pdf(tmp_path / "legacy_no_tu.pdf", with_tounicode=False)
+    ctrl_pdf = _make_diff_glyph_pdf(tmp_path / "legacy_with_tu.pdf", with_tounicode=True)
+    leaked_md = tmp_path / "leaked.md"
+    clean_md = tmp_path / "clean.md"
+    leaked_md.write_text("Matrix size n H17039 n and bn HS11005 0.\n", encoding="utf-8")
+    clean_md.write_text("Matrix size n × n and bn ≠ 0.\n", encoding="utf-8")
+
+    # Positive: unmapped /Differences font + literal leaked glyph IDs -> postcheck hard_page (ocr_page)
+    assert main(["check", str(leaked_md), "--pdf", str(bad_pdf), "--engine", "docling", "--json"]) == 0
+    d_bad = json.loads(capsys.readouterr().out)
+    findings_bad = {f["rule_id"]: f for f in d_bad["findings"]}
+    assert "legacy_glyph_leak" in findings_bad
+    assert findings_bad["legacy_glyph_leak"]["severity"] == "warn"
+    assert findings_bad["legacy_glyph_leak"]["library"] == "postcheck"
+    assert findings_bad["legacy_glyph_leak"]["action_class"] == "hard_page"
+    assert set(findings_bad["legacy_glyph_leak"]["snippets"]) == {"H17039", "HS11005"}
+    assert "font_health" in findings_bad and findings_bad["font_health"]["severity"] == "info"
+    assert d_bad["page_actions"][0]["action"] == "ocr_page"
+    assert d_bad["grade"]["grade"] != "PASS_PRECHECK"
+
+    # Negative 1: unmapped /Differences font, but NO literal leak -> review_hint only (no OCR)
+    assert main(["check", str(clean_md), "--pdf", str(bad_pdf), "--engine", "docling", "--json"]) == 0
+    d_clean = json.loads(capsys.readouterr().out)
+    ids_clean = {f["rule_id"]: f["severity"] for f in d_clean["findings"]}
+    assert "legacy_glyph_leak" not in ids_clean
+    assert ids_clean.get("font_health") == "info"
+    assert d_clean["page_actions"][0]["action"] == "review_hint"
+    assert d_clean["grade"]["grade"] == "PASS_PRECHECK"
+
+    # Negative 2 (single-variable control): /ToUnicode restored -> 0 font/leak findings even if text has HS11005
+    assert main(["check", str(leaked_md), "--pdf", str(ctrl_pdf), "--engine", "docling", "--json"]) == 0
+    d_ctrl = json.loads(capsys.readouterr().out)
+    ids_ctrl = {f["rule_id"] for f in d_ctrl["findings"]}
+    assert "legacy_glyph_leak" not in ids_ctrl
+    assert "font_health" not in ids_ctrl
+    assert d_ctrl["page_actions"][0]["action"] != "ocr_page"
+    assert d_ctrl["grade"]["grade"] == "PASS_PRECHECK"

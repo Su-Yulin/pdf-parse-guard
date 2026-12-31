@@ -4,7 +4,9 @@ from __future__ import annotations
 import json
 import math
 import re
+import subprocess
 from datetime import datetime, timezone
+from importlib.metadata import PackageNotFoundError, version as pkg_version
 from pathlib import Path
 from typing import Any
 
@@ -14,6 +16,29 @@ from .probe import detect_pdf_profile, resolve_docling_preset, resolve_mineru_pr
 SCHEMA_VERSION = 2
 VALID_ENGINES = ("docling", "mineru")
 VALID_MODES = ("explore", "regression")
+
+
+def _detect_guard_provenance() -> tuple[str, str | None]:
+    """Return (guard_version, short_git_commit_or_None) for ledger traceability."""
+    try:
+        gv = pkg_version("pdf-parse-guard")
+    except PackageNotFoundError:
+        gv = "0.2.3"
+    commit: str | None = None
+    try:
+        repo_root = Path(__file__).resolve().parents[2]
+        proc = subprocess.run(
+            ["git", "-C", str(repo_root), "rev-parse", "--short", "HEAD"],
+            capture_output=True,
+            text=True,
+            timeout=2,
+            check=False,
+        )
+        if proc.returncode == 0 and proc.stdout.strip():
+            commit = proc.stdout.strip()
+    except Exception:
+        commit = None
+    return gv, commit
 
 
 def _utc_now_iso() -> str:
@@ -80,8 +105,11 @@ def init_book_state(
         preset = resolve_mineru_preset(prof, gp)
 
     it_cfg = gp.resolve_iteration(mode=mode)
+    guard_version, guard_commit = _detect_guard_provenance()
     state: dict[str, Any] = {
         "schema_version": SCHEMA_VERSION,
+        "guard_version": guard_version,
+        "guard_commit": guard_commit,
         "created_at": _utc_now_iso(),
         "updated_at": _utc_now_iso(),
         "book_id": _sanitize_book_id(str(prof.get("file", "document"))),

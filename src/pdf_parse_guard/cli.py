@@ -15,12 +15,26 @@ from .adapters.docling_cli import build_docling_hint, build_docling_python_snipp
 from .adapters.mineru_cli import build_mineru_hint
 from .compare import build_comparison_report, load_summary_items
 from .config import GuardProfile, load_profile, write_profile_template
+from .contribute import (
+    build_contribution_bundle,
+    build_contribution_markdown,
+    check_bundle_privacy_clean,
+)
 from .evolution import (
     analyze_governance,
     detect_taxonomy_evolution,
     load_workspace_states,
     suggest_sampling_priorities,
     write_priority_updates,
+)
+from .generalize import (
+    apply_first_stage_generalization,
+    empty_book_cache,
+    empty_secondary_library,
+    load_store,
+    merge_cache_into_secondary,
+    render_secondary_toml_summary,
+    save_store,
 )
 from .iteration import (
     init_book_state,
@@ -30,6 +44,7 @@ from .iteration import (
     save_book_state,
 )
 from .probe import (
+    aggregate_pdf_page_meta,
     detect_pdf_profile,
     export_sample_pdf,
     parse_pages_spec,
@@ -38,8 +53,9 @@ from .probe import (
     resolve_mineru_preset,
 )
 from .report import open_html_report, render_check_html
-from .rules.base import build_default_registry, compute_composite_grade
+from .rules.base import build_default_registry, compute_composite_grade, derive_page_action
 from .rules.context import PageContext
+from .runner import execute_single_engine_run
 from .search import suggest_next_trial
 
 
@@ -70,6 +86,8 @@ def _cmd_rules(args: argparse.Namespace) -> int:
         profile=gp,
         layer=args.layer,
         status=args.status,
+        library=args.library,
+        action_class=args.action_class,
     )
     if args.json:
         payload = [
@@ -77,6 +95,8 @@ def _cmd_rules(args: argparse.Namespace) -> int:
                 "rule_id": r.rule_id,
                 "scope": r.scope,
                 "default_severity": r.default_severity,
+                "library": r.library,
+                "action_class": r.action_class,
                 "engines": list(r.engines),
                 "genres": list(r.genres),
                 "layer": r.layer,
@@ -87,10 +107,10 @@ def _cmd_rules(args: argparse.Namespace) -> int:
         ]
         print(json.dumps(payload, indent=2, ensure_ascii=False))
         return 0
-    print(f"{'RULE_ID':<26} {'SCOPE':<8} {'SEV':<5} {'LAYER':<16} {'STATUS':<10} DESCRIPTION")
-    print("-" * 112)
+    print(f"{'RULE_ID':<26} {'LIB':<10} {'ACTION':<12} {'SEV':<5} {'LAYER':<16} {'STATUS':<10} DESCRIPTION")
+    print("-" * 128)
     for r in rules:
-        print(f"{r.rule_id:<26} {r.scope:<8} {r.default_severity:<5} {r.layer:<16} {r.status:<10} {r.description}")
+        print(f"{r.rule_id:<26} {r.library:<10} {r.action_class:<12} {r.default_severity:<5} {r.layer:<16} {r.status:<10} {r.description}")
     return 0
 
 
@@ -357,12 +377,16 @@ def _cmd_check(args: argparse.Namespace) -> int:
     has_pdf = False
     pdf_text = ""
     is_landscape = False
+    font_stats: dict[str, Any] = {}
+    annot_stats: dict[str, int] = {}
     if args.pdf:
         pdf_p = Path(args.pdf).expanduser().resolve()
         if not pdf_p.is_file():
             raise SystemExit(f"PDF file not found: {pdf_p}")
         has_pdf = True
         pdf_text, is_landscape = _extract_pdf_context(pdf_p)
+        pua_bullet_max = int((gp.probe or {}).get("pua_bullet_max_unique", 2))
+        font_stats, annot_stats = aggregate_pdf_page_meta(pdf_p, max_pages=12, pua_bullet_max_unique=pua_bullet_max)
 
     md_text = md_path.read_text(encoding="utf-8")
     source_is_blank = bool(has_pdf and pdf_p and not md_text.strip() and _is_pdf_blank(pdf_p))
@@ -379,12 +403,15 @@ def _cmd_check(args: argparse.Namespace) -> int:
         source_is_blank=source_is_blank,
         parsed_md=md_text,
         parsed_text=md_text,
+        font_stats=font_stats,
+        annot_stats=annot_stats,
     )
     reg = build_default_registry()
     disabled = set(args.disable_rule or [])
     findings = reg.evaluate(ctx, engine=args.engine, profile=gp, disabled=disabled)
     finding_dicts = [f.to_dict() for f in findings]
     grade = compute_composite_grade([{"page_no": pno, "findings": finding_dicts}])
+    page_action = {"page_no": pno, **derive_page_action(finding_dicts)}
 
     if args.html:
         out_html = Path(args.html).expanduser().resolve()
@@ -420,9 +447,11 @@ def _cmd_check(args: argparse.Namespace) -> int:
                 {
                     "page_no": pno,
                     "text_len": len(re.sub(r"\s+", "", md_text)),
+                    "action": page_action["action"],
                     "findings": finding_dicts,
                 }
             ],
+            "page_actions": [page_action],
             "findings": finding_dicts,
         }
 
@@ -437,12 +466,12 @@ def _cmd_check(args: argparse.Namespace) -> int:
         print(json.dumps(payload, indent=2, ensure_ascii=False))
         return 0
 
-    print(f"{md_path.name} (P.{pno}) | engine={args.engine} | grade={grade['grade']}")
+    print(f"{md_path.name} (P.{pno}) | engine={args.engine} | grade={grade['grade']} | action={page_action['action']}")
     if not findings:
         print("  OK: no invariant findings triggered.")
     else:
         for f in findings:
-            print(f"  [{f.severity.upper()}] {f.rule_id}: {f.message}")
+            print(f"  [{f.severity.upper()}/{f.action_class}] {f.rule_id}: {f.message}")
     return 0
 
 
@@ -571,6 +600,182 @@ def _cmd_iterate_status(args: argparse.Namespace) -> int:
     return 0
 
 
+def _cmd_generalize_first(args: argparse.Namespace) -> int:
+    cache_path = Path(args.cache).expanduser().resolve()
+    issues_raw = load_json_file(args.issues)
+    issues = issues_raw.get("issues", []) if isinstance(issues_raw, dict) else issues_raw
+    if not isinstance(issues, list):
+        raise SystemExit("Expected --issues JSON to be a list of issue objects or {'issues': [...]}.")
+    cache = load_store(cache_path, default_fn=lambda: empty_book_cache(book_id=args.book_id or "", engine=args.engine))
+    secondary = (
+        load_store(args.secondary, default_fn=lambda: empty_secondary_library(engine=args.engine))
+        if args.secondary
+        else None
+    )
+    updated_cache, report = apply_first_stage_generalization(cache, issues, secondary=secondary)
+    save_store(updated_cache, cache_path)
+    if args.json:
+        print(json.dumps(report, indent=2, ensure_ascii=False))
+        return 0
+    print(
+        f"[generalize first] added={report['added_count']} deduped={report['deduped_count']} "
+        f"skipped_covered={report['skipped_covered_count']} unverified={report['unverified_count']} "
+        f"conflicts={report['conflict_count']}"
+    )
+    print(f"  cache: {cache_path}")
+    for cf in report["conflicts"]:
+        print(f"  [CONFLICT] {cf['new_rule']} vs {cf['existing_rule']}: {cf['reason']}")
+    return 0
+
+
+def _cmd_generalize_merge(args: argparse.Namespace) -> int:
+    cache_path = Path(args.cache).expanduser().resolve()
+    sec_path = Path(args.secondary).expanduser().resolve()
+    cache = load_store(cache_path, default_fn=lambda: empty_book_cache(book_id=args.book_id or "", engine=args.engine))
+    secondary = load_store(sec_path, default_fn=lambda: empty_secondary_library(engine=args.engine))
+    updated_sec, cleared_cache, report = merge_cache_into_secondary(cache, secondary, book_id=args.book_id)
+    save_store(updated_sec, sec_path)
+    save_store(cleared_cache, cache_path)
+    if args.toml_out:
+        toml_p = Path(args.toml_out).expanduser().resolve()
+        toml_p.parent.mkdir(parents=True, exist_ok=True)
+        toml_p.write_text(render_secondary_toml_summary(updated_sec), encoding="utf-8")
+        report["toml_out"] = str(toml_p)
+    if args.json:
+        print(json.dumps(report, indent=2, ensure_ascii=False))
+        return 0
+    print(
+        f"[generalize merge] promoted={report['promoted_count']} merged={report['merged_existing_count']} "
+        f"subsumed={report['subsumed_count']} moved_left={report['moved_left_count']} "
+        f"resolved_conflicts={report['resolved_conflict_count']} cache_cleared=True"
+    )
+    print(f"  secondary: {sec_path}")
+    return 0
+
+
+def _cmd_export_contribution(args: argparse.Namespace) -> int:
+    sec = load_store(args.secondary, default_fn=empty_secondary_library) if args.secondary else None
+    profile_text = Path(args.profile).expanduser().resolve().read_text(encoding="utf-8-sig") if args.profile else None
+    bundle = build_contribution_bundle(sec, profile_toml_text=profile_text, notes=args.notes or "")
+    leaks = check_bundle_privacy_clean(bundle)
+    bundle["privacy_check"]["residual_leaks"] = leaks
+    if args.out:
+        out_p = Path(args.out).expanduser().resolve()
+        out_p.parent.mkdir(parents=True, exist_ok=True)
+        out_p.write_text(json.dumps(bundle, ensure_ascii=False, indent=2), encoding="utf-8")
+    if args.md_out:
+        md_p = Path(args.md_out).expanduser().resolve()
+        md_p.parent.mkdir(parents=True, exist_ok=True)
+        md_p.write_text(build_contribution_markdown(bundle), encoding="utf-8")
+    if args.json:
+        print(json.dumps(bundle, ensure_ascii=False, indent=2))
+        return 0
+    print(build_contribution_markdown(bundle))
+    if leaks:
+        print(f"[WARNING] Residual private strings detected: {leaks}", file=sys.stderr)
+    return 0
+
+
+def _cmd_crop_blocks(args: argparse.Namespace) -> int:
+    """Apply element-level fallback cropping to a Markdown file using normalized block bboxes."""
+    import pypdfium2 as pdfium
+    from .fallback_crop import crop_norm_bbox_to_png, find_replace_span, format_replacement_md, should_crop_item
+    from .report import to_mathml
+
+    gp = load_profile(args.config)
+    crop_cfg = gp.fallback_crop
+    mode = str(args.mode or crop_cfg.get("mode", "auto"))
+    md_path = Path(args.markdown).expanduser().resolve()
+    pdf_path = Path(args.pdf).expanduser().resolve()
+    elems = load_json_file(args.elements)
+    if isinstance(elems, dict):
+        elems = elems.get("elements", [])
+    out_md = Path(args.out).expanduser().resolve() if args.out else md_path
+    images_dir = Path(args.images_dir).expanduser().resolve() if args.images_dir else out_md.parent / "images"
+    images_dir.mkdir(parents=True, exist_ok=True)
+
+    md_text = md_path.read_text(encoding="utf-8")
+    doc = pdfium.PdfDocument(str(pdf_path))
+    replaced = 0
+    skipped = 0
+    try:
+        for idx, item in enumerate(elems, start=1):
+            label = str(item.get("label", ""))
+            text = str(item.get("text", ""))
+            pno = int(item.get("page_no", 1))
+            bbox = item.get("bbox")
+            if pno < 1 or pno > len(doc) or not isinstance(bbox, list) or len(bbox) < 4:
+                skipped += 1
+                continue
+            page = doc[pno - 1]
+            pw, ph = page.get_size()
+            w_pt = abs(float(bbox[2]) - float(bbox[0])) * pw
+            h_pt = abs(float(bbox[3]) - float(bbox[1])) * ph
+            reason = should_crop_item(
+                label, text, w_pt, h_pt, pw, to_mathml_fn=to_mathml, mode=mode, cfg=crop_cfg
+            )
+            if not reason:
+                continue
+            span = find_replace_span(label, text, md_text)
+            if span is None:
+                skipped += 1
+                continue
+            fname = f"crop_{label}_p{pno}_{idx}.png"
+            scale = float(crop_cfg.get("scale", 2.5))
+            if args.dry_run:
+                repl = format_replacement_md(label, pno, idx, fname, reason)
+                md_text = md_text[: span[0]] + repl + md_text[span[1] :]
+                replaced += 1
+                continue
+            try:
+                rendered = page.render(scale=scale).to_pil()
+            except ModuleNotFoundError as exc:
+                raise SystemExit(
+                    "crop-blocks requires optional Pillow for PNG rendering: pip install 'pdf-parse-guard[crop]'"
+                ) from exc
+            if not crop_norm_bbox_to_png(rendered, bbox, images_dir / fname):
+                skipped += 1
+                continue
+            repl = format_replacement_md(label, pno, idx, fname, reason)
+            md_text = md_text[: span[0]] + repl + md_text[span[1] :]
+            replaced += 1
+    finally:
+        doc.close()
+
+    out_md.parent.mkdir(parents=True, exist_ok=True)
+    out_md.write_text(md_text, encoding="utf-8")
+    payload = {"out_md": str(out_md), "mode": mode, "replaced": replaced, "skipped": skipped}
+    if args.json:
+        print(json.dumps(payload, indent=2, ensure_ascii=False))
+        return 0
+    print(f"[crop-blocks] mode={mode} replaced={replaced} skipped={skipped} -> {out_md}")
+    return 0
+
+
+def _cmd_run(args: argparse.Namespace) -> int:
+    gp = load_profile(args.config)
+    _validate_genre_arg(args.genre, gp)
+    meta = execute_single_engine_run(
+        args.pdf,
+        engine=args.engine,
+        out_dir=args.out,
+        profile=gp,
+        lang=args.lang,
+        layer=args.layer,
+        genre=args.genre,
+        dry_run=args.dry_run,
+        max_ocr_ratio=args.max_ocr_ratio,
+    )
+    if args.json:
+        print(json.dumps(meta, indent=2, ensure_ascii=False))
+        return 0
+    p = meta["profile"]
+    print(f"[run] {p['file']} | engine={meta['engine']} | strategy={meta['strategy']} | preset={meta['preset']['label']}")
+    print(f"  precheck_ocr_pages={meta['precheck_ocr_pages']} | rerun_ocr_pages={meta['rerun_ocr_pages']} | rerun_mode={meta['rerun_mode']}")
+    print(f"  meta: {Path(meta['out_dir']) / '_run_meta.json'}")
+    return 0
+
+
 def _cmd_evolve_priorities(args: argparse.Namespace) -> int:
     gp = load_profile(args.config)
     states = load_workspace_states(args.paths, engine=args.engine)
@@ -655,11 +860,17 @@ def build_parser() -> argparse.ArgumentParser:
     p_rules.add_argument("--genre", help="Filter rules applicable to a genre (follows extends inheritance).")
     p_rules.add_argument("--layer", help="Filter rules by root-cause layer.")
     p_rules.add_argument("--status", choices=["candidate", "active", "deprecated"], help="Filter by rule lifecycle status.")
+    p_rules.add_argument("--library", choices=["precheck", "postcheck"], help="Filter by rule library (PDF precheck vs Markdown postcheck).")
+    p_rules.add_argument("--action-class", choices=["hard_page", "hard_block", "review_hint"], help="Filter by action class.")
     p_rules.add_argument("--config", help="Optional TOML profile override.")
     p_rules.add_argument("--json", action="store_true", help="Output rules as structured JSON.")
     p_rules.set_defaults(func=_cmd_rules)
 
-    p_probe = sub.add_parser("probe", help="Inspect PDF font health and output engine-specific preset parameters.")
+    p_probe = sub.add_parser(
+        "precheck",
+        aliases=["probe", "classify"],
+        help="Classify PDF, resolve engine preset parameters, and precheck PDF-view risk pages.",
+    )
     p_probe.add_argument("path", help="PDF file or directory.")
     p_probe.add_argument("--engine", choices=["docling", "mineru"], required=True, help="Target engine (presets are strictly separated; no cross-engine routing).")
     p_probe.add_argument("--config", help="Optional TOML profile override.")
@@ -669,6 +880,22 @@ def build_parser() -> argparse.ArgumentParser:
     p_probe.add_argument("--ui-lang", choices=["auto", "en", "zh"], default="auto", help="Language for human-readable progress messages.")
     p_probe.add_argument("--json", action="store_true")
     p_probe.set_defaults(func=_cmd_probe)
+
+    p_run = sub.add_parser(
+        "run",
+        help="Single-engine flow: classify -> precheck -> parse -> postcheck OCR rerun (never switches engines).",
+    )
+    p_run.add_argument("pdf", help="Source PDF path.")
+    p_run.add_argument("--engine", choices=["docling", "mineru"], required=True)
+    p_run.add_argument("-o", "--out", required=True, help="Output directory.")
+    p_run.add_argument("--config", help="Optional TOML profile override.")
+    p_run.add_argument("--lang", choices=["en", "de", "zh", "multi"])
+    p_run.add_argument("--layer", choices=["native", "broken", "scan"])
+    p_run.add_argument("--genre", help="Override detected genre.")
+    p_run.add_argument("--max-ocr-ratio", type=float, default=0.40, help="Escalate to full OCR if triggered pages exceed this ratio.")
+    p_run.add_argument("--dry-run", action="store_true", help="Emit single-engine plan and _run_meta.json without invoking external parser CLI.")
+    p_run.add_argument("--json", action="store_true")
+    p_run.set_defaults(func=_cmd_run)
 
     p_sample = sub.add_parser("sample", help="Pick the riskiest representative pages for spot-checking (supports Seen exclusion).")
     p_sample.add_argument("path", help="PDF file path.")
@@ -685,7 +912,11 @@ def build_parser() -> argparse.ArgumentParser:
     p_sample.add_argument("--json", action="store_true")
     p_sample.set_defaults(func=_cmd_sample)
 
-    p_check = sub.add_parser("check", help="Run invariant QA rules on a parsed Markdown file.")
+    p_check = sub.add_parser(
+        "postcheck",
+        aliases=["check"],
+        help="Run postcheck QA rules (bad-page / bad-block / review_hint) on a parsed Markdown file.",
+    )
     p_check.add_argument("markdown", help="Path to parsed Markdown file.")
     p_check.add_argument("--pdf", help="Optional source PDF (e.g. 4-6 page sample.pdf) for side-by-side HTML and PDF-layer rules.")
     p_check.add_argument("--page-no", type=int, default=1, help="Original 1-based PDF page number recorded in JSON output.")
@@ -696,19 +927,42 @@ def build_parser() -> argparse.ArgumentParser:
     p_check.add_argument("--layer", choices=["native", "broken", "scan"], default="native")
     p_check.add_argument("--config", help="Optional TOML profile override.")
     p_check.add_argument("--disable-rule", action="append", help="Rule ID to disable (repeatable).")
-    p_check.add_argument("--html", help="Optional path to write standalone HTML QA report.")
+    p_check.add_argument("--html", help="Optional path to write standalone HTML QA report (default off in VLM-driven loops).")
     p_check.add_argument("--open", action="store_true", help="Open HTML report in default browser.")
     p_check.add_argument("--json", action="store_true")
     p_check.add_argument("-o", "--json-out", help="Optional path to write UTF-8 JSON summary (avoids shell '>' encoding issues on Windows).")
     p_check.set_defaults(func=_cmd_check)
 
-    p_cmp = sub.add_parser("compare", help="Build a Markdown comparison table from summary JSON files.")
+    p_crop = sub.add_parser(
+        "crop-blocks",
+        help="Replace verifiably broken blocks in Markdown with cropped PDF PNGs (requires normalized bbox JSON).",
+    )
+    p_crop.add_argument("markdown", help="Input Markdown file path.")
+    p_crop.add_argument("--pdf", required=True, help="Source PDF path.")
+    p_crop.add_argument("--elements", required=True, help="JSON list of {label, page_no, bbox, text} blocks.")
+    p_crop.add_argument("--mode", choices=["auto", "strict", "off"], default=None)
+    p_crop.add_argument("--images-dir", help="Optional PNG output directory (defaults to <out>/images).")
+    p_crop.add_argument("--dry-run", action="store_true", help="Plan and rewrite Markdown markers without rendering PNGs (no Pillow needed).")
+    p_crop.add_argument("-o", "--out", help="Output Markdown path (defaults to overwriting input).")
+    p_crop.add_argument("--config", help="Optional TOML profile override.")
+    p_crop.add_argument("--json", action="store_true")
+    p_crop.set_defaults(func=_cmd_crop_blocks)
+
+    p_cmp = sub.add_parser(
+        "compare-reports",
+        aliases=["compare"],
+        help="Build a Markdown side-by-side table from 2+ postcheck JSON reports (does not call VLM).",
+    )
     p_cmp.add_argument("summaries", nargs="+", help="Two or more *_summary.json paths (optional label=path).")
     p_cmp.add_argument("-o", "--out", help="Output Markdown path.")
     p_cmp.set_defaults(func=_cmd_compare)
 
-    # iterate subcommand group
-    p_iter = sub.add_parser("iterate", help="Single-book adaptive iteration ledger and guided parameter search.")
+    # loop / iterate subcommand group
+    p_iter = sub.add_parser(
+        "loop",
+        aliases=["iterate"],
+        help="Single-book closed-loop sampling ledger and auxiliary parameter tuning.",
+    )
     iter_sub = p_iter.add_subparsers(dest="iterate_command", required=True)
 
     pi_init = iter_sub.add_parser("init", help="Initialize a single-book iteration state JSON.")
@@ -736,7 +990,7 @@ def build_parser() -> argparse.ArgumentParser:
     pi_rec.add_argument("--json", action="store_true")
     pi_rec.set_defaults(func=_cmd_iterate_record)
 
-    pi_srch = iter_sub.add_parser("search", help="Suggest next guided parameter trial (strictly per engine).")
+    pi_srch = iter_sub.add_parser("param-tune", aliases=["search"], help="Suggest next auxiliary engine parameter trial (strictly per engine).")
     pi_srch.add_argument("--state", required=True, help="Iteration state JSON path.")
     pi_srch.add_argument("--config", help="Optional TOML profile override.")
     pi_srch.add_argument("--optimize-speed", action="store_true", help="Probe one faster step if current best has 0 warnings.")
@@ -749,11 +1003,48 @@ def build_parser() -> argparse.ArgumentParser:
     pi_stat.add_argument("--json", action="store_true")
     pi_stat.set_defaults(func=_cmd_iterate_status)
 
-    # evolve subcommand group
-    p_evo = sub.add_parser("evolve", help="Cross-book evolution: sampling priorities, taxonomy split/merge, and rule governance.")
+    p_tune = sub.add_parser("param-tune", help="Shortcut for `loop param-tune`: suggest next engine parameter trial.")
+    p_tune.add_argument("--state", required=True, help="Iteration state JSON path.")
+    p_tune.add_argument("--config", help="Optional TOML profile override.")
+    p_tune.add_argument("--optimize-speed", action="store_true", help="Probe one faster step if current best has 0 warnings.")
+    p_tune.add_argument("--json", action="store_true")
+    p_tune.set_defaults(func=_cmd_iterate_search)
+
+    # generalize subcommand group (two-stage dual-perspective generalization)
+    p_gen = sub.add_parser("generalize", help="Two-stage dual-perspective rule generalization (per-book cache -> secondary library).")
+    gen_sub = p_gen.add_subparsers(dest="generalize_command", required=True)
+
+    pg_first = gen_sub.add_parser("first", help="Preliminary per-page generalization into a per-book cache (2 perspective lists).")
+    pg_first.add_argument("--cache", required=True, help="Per-book preliminary cache JSON path.")
+    pg_first.add_argument("--issues", required=True, help="JSON file listing uncaptured page issues.")
+    pg_first.add_argument("--secondary", help="Optional existing secondary library JSON (skips already-covered issues).")
+    pg_first.add_argument("--book-id", default="", help="Optional book identifier for new cache creation.")
+    pg_first.add_argument("--engine", choices=["generic", "docling", "mineru"], default="generic")
+    pg_first.add_argument("--json", action="store_true")
+    pg_first.set_defaults(func=_cmd_generalize_first)
+
+    pg_merge = gen_sub.add_parser("merge", help="Secondary generalization: merge per-book cache into formal dual library and clear cache.")
+    pg_merge.add_argument("--cache", required=True, help="Per-book preliminary cache JSON path (cleared on success).")
+    pg_merge.add_argument("--secondary", required=True, help="User-local formal secondary library JSON path.")
+    pg_merge.add_argument("--book-id", default=None, help="Optional book identifier tag.")
+    pg_merge.add_argument("--engine", choices=["generic", "docling", "mineru"], default="generic")
+    pg_merge.add_argument("--toml-out", help="Optional path to write informational TOML snippet of local rules.")
+    pg_merge.add_argument("--json", action="store_true")
+    pg_merge.set_defaults(func=_cmd_generalize_merge)
+
+    # maintain / evolve subcommand group
+    p_evo = sub.add_parser(
+        "maintain",
+        aliases=["evolve"],
+        help="Cross-book maintenance: sampling-priorities, genres split/merge, and rules governance.",
+    )
     evo_sub = p_evo.add_subparsers(dest="evolve_command", required=True)
 
-    pe_pri = evo_sub.add_parser("priorities", help="Suggest [sampling.genre_priority] updates from real hit rates.")
+    pe_pri = evo_sub.add_parser(
+        "sampling-priorities",
+        aliases=["priorities"],
+        help="Re-rank high-risk sampling category order from real hit rates.",
+    )
     pe_pri.add_argument("paths", nargs="+", help="Iteration state JSON files or directories.")
     pe_pri.add_argument("--engine", choices=["docling", "mineru"], help="Optional engine filter.")
     pe_pri.add_argument("--min-samples", type=int, default=2, help="Minimum samples before re-ranking a category.")
@@ -762,20 +1053,40 @@ def build_parser() -> argparse.ArgumentParser:
     pe_pri.add_argument("--json", action="store_true")
     pe_pri.set_defaults(func=_cmd_evolve_priorities)
 
-    pe_tax = evo_sub.add_parser("taxonomy", help="Detect taxonomy split/merge signals across book state files.")
+    pe_tax = evo_sub.add_parser(
+        "genres",
+        aliases=["taxonomy"],
+        help="Detect genre split/merge signals across book state files.",
+    )
     pe_tax.add_argument("paths", nargs="+", help="Iteration state JSON files or directories.")
     pe_tax.add_argument("--engine", choices=["docling", "mineru"], help="Optional engine filter.")
     pe_tax.add_argument("--config", help="Optional TOML profile override.")
     pe_tax.add_argument("--json", action="store_true")
     pe_tax.set_defaults(func=_cmd_evolve_taxonomy)
 
-    pe_gov = evo_sub.add_parser("govern", help="Audit candidate rules, conflicts, and generalization threshold.")
+    pe_gov = evo_sub.add_parser(
+        "rules",
+        aliases=["govern"],
+        help="Audit candidate rules, conflicts, high-FP rules, and generalization threshold.",
+    )
     pe_gov.add_argument("paths", nargs="*", help="Optional iteration state JSON files or directories.")
     pe_gov.add_argument("--ledger", help="Optional local JSON ledger containing candidate_rules.")
     pe_gov.add_argument("--config", help="Optional TOML profile override.")
     pe_gov.add_argument("--now", action="store_true", help="Trigger generalization audit immediately regardless of soft threshold.")
     pe_gov.add_argument("--json", action="store_true")
     pe_gov.set_defaults(func=_cmd_evolve_govern)
+
+    p_exp = sub.add_parser(
+        "export-contribution",
+        help="Export sanitized local rules/genres/presets for GitHub PR/Issue community flywheel.",
+    )
+    p_exp.add_argument("--secondary", help="User-local secondary library JSON.")
+    p_exp.add_argument("--profile", help="Optional user-local TOML profile (only genre/rule sections are kept).")
+    p_exp.add_argument("--notes", default="", help="Optional short notes (paths/.pdf names auto-redacted).")
+    p_exp.add_argument("-o", "--out", help="Output sanitized bundle JSON path.")
+    p_exp.add_argument("--md-out", help="Output ready-to-paste GitHub PR/Issue Markdown path.")
+    p_exp.add_argument("--json", action="store_true")
+    p_exp.set_defaults(func=_cmd_export_contribution)
 
     return ap
 

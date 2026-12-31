@@ -4,11 +4,12 @@ from __future__ import annotations
 import re
 from typing import Any
 
-from .base import WARN, Finding, Rule, RuleRegistry
+from .base import ACTION_HARD_BLOCK, ACTION_REVIEW_HINT, LIBRARY_POSTCHECK, WARN, Finding, Rule, RuleRegistry
 from .context import PageContext
+from .defects import MD_SEP_ROW_RE, MD_TABLE_ROW_RE
 
-_TABLE_ROW_RE = re.compile(r"^\s*\|.*\|\s*$")
-_SEP_ROW_RE = re.compile(r"^\|?\s*:?-{2,}")
+_TABLE_ROW_RE = MD_TABLE_ROW_RE
+_SEP_ROW_RE = MD_SEP_ROW_RE
 
 
 def table_groups(md: str) -> list[list[str]]:
@@ -47,7 +48,13 @@ def _rule_table_shape(ctx: PageContext, _params: dict[str, Any]) -> list[Finding
         tail = header[1:] if len(header) >= 3 else header
         if len(header) >= 3 and sum(1 for c in tail if not c) / max(1, len(tail)) >= 0.5:
             findings.append(
-                Finding("table_shape", "Markdown table mostly empty header", WARN, "More than half of header cells are empty (possible column shift).")
+                Finding(
+                    "table_shape",
+                    "Markdown table mostly empty header",
+                    WARN,
+                    "More than half of header cells are empty (possible column shift).",
+                    action_class=ACTION_REVIEW_HINT,
+                )
             )
     return findings
 
@@ -73,5 +80,5 @@ def _rule_single_col_table(ctx: PageContext, params: dict[str, Any]) -> list[Fin
 
 
 def register_markdown_table_rules(registry: RuleRegistry) -> None:
-    registry.register(Rule("table_shape", "table", WARN, "Check Markdown pipe-table column consistency and empty headers.", _rule_table_shape, layer="table_grid"))
-    registry.register(Rule("single_col_table", "table", WARN, "Detect long prose collapsed into single-column Markdown tables.", _rule_single_col_table, layer="table_grid"))
+    registry.register(Rule("table_shape", "table", WARN, "Check Markdown pipe-table column consistency and empty headers.", _rule_table_shape, layer="table_grid", library=LIBRARY_POSTCHECK, action_class=ACTION_HARD_BLOCK))
+    registry.register(Rule("single_col_table", "table", WARN, "Detect long prose collapsed into single-column Markdown tables.", _rule_single_col_table, layer="table_grid", library=LIBRARY_POSTCHECK, action_class=ACTION_HARD_BLOCK))

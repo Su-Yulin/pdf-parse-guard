@@ -376,3 +376,166 @@ def test_detect_pdf_profile_flags_epub_style_tiny_inline_math_images(tmp_path: P
     prof_norm = detect_pdf_profile(normal_pdf)
     assert prof_norm["layer"] == "native"
     assert prof_norm["inline_img_math_pages_sampled"] == []
+
+
+def _make_protocol_pdf(
+    path: Path,
+    *,
+    base_font: str = "/ABCDEF+CustomSym",
+    subtype: str = "/TrueType",
+    flags: int = 4,
+    encoding: str | None = "/WinAnsiEncoding",
+    differences: list[object] | None = None,
+    with_tounicode: bool = False,
+    content_bytes: bytes = b"BT /F1 12 Tf 40 760 Td (Hello readable body text for native check " + b"x" * 60 + b") Tj /M1 12 Tf <02> Tj ET",
+    ambiguous_duplicate: bool = False,
+) -> Path:
+    from pypdf.generic import ArrayObject, DecodedStreamObject, DictionaryObject, NameObject, NumberObject
+
+    writer = PdfWriter()
+    page = writer.add_blank_page(width=595, height=842)
+    f_helv = writer._add_object(
+        DictionaryObject(
+            {
+                NameObject("/Type"): NameObject("/Font"),
+                NameObject("/Subtype"): NameObject("/Type1"),
+                NameObject("/BaseFont"): NameObject("/Helvetica"),
+                NameObject("/Encoding"): NameObject("/WinAnsiEncoding"),
+            }
+        )
+    )
+    fd = writer._add_object(
+        DictionaryObject(
+            {
+                NameObject("/Type"): NameObject("/FontDescriptor"),
+                NameObject("/FontName"): NameObject(base_font),
+                NameObject("/Flags"): NumberObject(flags),
+            }
+        )
+    )
+    sym = DictionaryObject(
+        {
+            NameObject("/Type"): NameObject("/Font"),
+            NameObject("/Subtype"): NameObject(subtype),
+            NameObject("/BaseFont"): NameObject(base_font),
+            NameObject("/FontDescriptor"): fd,
+        }
+    )
+    if differences is not None:
+        enc_dict = DictionaryObject(
+            {
+                NameObject("/Type"): NameObject("/Encoding"),
+                NameObject("/Differences"): ArrayObject(
+                    [NumberObject(v) if isinstance(v, int) else NameObject(str(v)) for v in differences]
+                ),
+            }
+        )
+        if encoding:
+            enc_dict[NameObject("/BaseEncoding")] = NameObject(encoding)
+        sym[NameObject("/Encoding")] = writer._add_object(enc_dict)
+    elif encoding:
+        sym[NameObject("/Encoding")] = NameObject(encoding)
+    if with_tounicode:
+        tu = DecodedStreamObject()
+        tu.set_data(b"begincmap\n<02> <2260>\nendcmap\n")
+        sym[NameObject("/ToUnicode")] = writer._add_object(tu)
+
+    font_res = {
+        NameObject("/F1"): f_helv,
+        NameObject("/M1"): writer._add_object(sym),
+    }
+    if ambiguous_duplicate:
+        dup = DictionaryObject(
+            {
+                NameObject("/Type"): NameObject("/Font"),
+                NameObject("/Subtype"): NameObject("/Type1"),
+                NameObject("/BaseFont"): NameObject(base_font),
+                NameObject("/Encoding"): NameObject("/MacRomanEncoding"),
+            }
+        )
+        font_res[NameObject("/M2")] = writer._add_object(dup)
+
+    page[NameObject("/Resources")] = DictionaryObject({NameObject("/Font"): DictionaryObject(font_res)})
+    stream = DecodedStreamObject()
+    stream.set_data(content_bytes)
+    page[NameObject("/Contents")] = writer._add_object(stream)
+    with path.open("wb") as f:
+        writer.write(f)
+    return path
+
+
+def test_probe_detects_iso_symbolic_latin_contradiction_and_controls(tmp_path: Path) -> None:
+    # Positive: Symbolic + !Nonsymbolic + WinAnsi + no /Differences + no /ToUnicode + drawn -> broken
+    bad = _make_protocol_pdf(tmp_path / "sym_winansi_no_tu.pdf", flags=4, encoding="/WinAnsiEncoding", with_tounicode=False)
+    prof_bad = detect_pdf_profile(bad)
+    assert prof_bad["layer"] == "broken"
+    assert prof_bad["symbolic_latin_no_tounicode_fonts"] == ["CustomSym"]
+    assert any("symbolic_latin_no_tounicode(1)" in w for w in prof_bad["font_warnings"])
+
+    # Counterfactual control: restoring /ToUnicode flips back to native & 0 warnings
+    ctrl = _make_protocol_pdf(tmp_path / "sym_winansi_with_tu.pdf", flags=4, encoding="/WinAnsiEncoding", with_tounicode=True)
+    prof_ctrl = detect_pdf_profile(ctrl)
+    assert prof_ctrl["layer"] == "native"
+    assert prof_ctrl["symbolic_latin_no_tounicode_fonts"] == []
+
+    # Zombie font (in /Resources/Font but never drawn) -> not flagged
+    zombie = _make_protocol_pdf(
+        tmp_path / "zombie.pdf",
+        flags=4,
+        encoding="/WinAnsiEncoding",
+        content_bytes=b"BT /F1 12 Tf 40 760 Td (Hello readable body text for native check " + b"x" * 60 + b") Tj ET",
+    )
+    assert detect_pdf_profile(zombie)["symbolic_latin_no_tounicode_fonts"] == []
+
+    # Space-only draw -> not flagged
+    space_only = _make_protocol_pdf(
+        tmp_path / "space_only.pdf",
+        flags=4,
+        encoding="/WinAnsiEncoding",
+        content_bytes=b"BT /F1 12 Tf 40 760 Td (Hello readable body text for native check " + b"x" * 60 + b") Tj /M1 12 Tf (   ) Tj ET",
+    )
+    assert detect_pdf_profile(space_only)["symbolic_latin_no_tounicode_fonts"] == []
+
+    # Hard boundary (Nonsymbolic Flags=34 like /Grk / ArialMT) -> NOT flagged
+    nonsym = _make_protocol_pdf(tmp_path / "grk_nonsym.pdf", flags=34, encoding="/WinAnsiEncoding")
+    prof_nonsym = detect_pdf_profile(nonsym)
+    assert prof_nonsym["layer"] == "native"
+    assert prof_nonsym["symbolic_latin_no_tounicode_fonts"] == []
+
+    # Standard 14 font -> NOT flagged
+    std14 = _make_protocol_pdf(tmp_path / "std14.pdf", base_font="/Helvetica", subtype="/Type1", flags=4, encoding="/WinAnsiEncoding")
+    assert detect_pdf_profile(std14)["symbolic_latin_no_tounicode_fonts"] == []
+
+    # Ambiguous duplicate /BaseFont -> fail closed (NOT flagged)
+    ambig = _make_protocol_pdf(tmp_path / "ambig.pdf", flags=4, encoding="/WinAnsiEncoding", ambiguous_duplicate=True)
+    assert detect_pdf_profile(ambig)["symbolic_latin_no_tounicode_fonts"] == []
+
+
+def test_probe_flags_coded_differences_without_forcing_full_book_ocr(tmp_path: Path) -> None:
+    # Unmapped /Differences with coded legacy glyphs -> warn + sample hazard, stays native
+    bad = _make_protocol_pdf(
+        tmp_path / "diff_coded.pdf",
+        base_font="/ABCDEF+SyntheticLegacySym",
+        flags=4,
+        encoding=None,
+        differences=[2, "/HS11005", "/H17039"],
+        with_tounicode=False,
+    )
+    prof = detect_pdf_profile(bad)
+    assert prof["layer"] == "native"
+    assert prof["legacy_diff_coded_fonts"] == ["SyntheticLegacySym"]
+    assert prof["legacy_diff_coded_glyphs"] == ["H17039", "HS11005"]
+    assert any("legacy_diff_glyphs_no_tounicode(1)" in w for w in prof["font_warnings"])
+
+    # Counterfactual control: restoring /ToUnicode clears everything
+    ctrl = _make_protocol_pdf(
+        tmp_path / "diff_coded_with_tu.pdf",
+        base_font="/ABCDEF+SyntheticLegacySym",
+        flags=4,
+        encoding=None,
+        differences=[2, "/HS11005", "/H17039"],
+        with_tounicode=True,
+    )
+    prof_ctrl = detect_pdf_profile(ctrl)
+    assert prof_ctrl["legacy_diff_coded_fonts"] == []
+    assert prof_ctrl["legacy_diff_coded_glyphs"] == []

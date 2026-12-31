@@ -10,11 +10,19 @@ from .context import PageContext
 WARN = "warn"
 INFO = "info"
 
+LIBRARY_PRECHECK = "precheck"
+LIBRARY_POSTCHECK = "postcheck"
+
+ACTION_HARD_PAGE = "hard_page"
+ACTION_HARD_BLOCK = "hard_block"
+ACTION_REVIEW_HINT = "review_hint"
+
 RuleFn = Callable[[PageContext, dict[str, Any]], list["Finding"]]
 
 SEVERE_RULE_IDS: frozenset[str] = frozenset(
     {
         "font_health",
+        "legacy_glyph_leak",
         "runaway",
         "math_split",
         "math_split_mineru",
@@ -39,6 +47,8 @@ class Finding:
     severity: str
     message: str
     snippets: list[str] = field(default_factory=list)
+    library: str | None = None
+    action_class: str | None = None
 
     def to_dict(self) -> dict[str, Any]:
         return {
@@ -47,6 +57,8 @@ class Finding:
             "severity": self.severity,
             "message": self.message,
             "snippets": list(self.snippets),
+            "library": self.library or LIBRARY_POSTCHECK,
+            "action_class": self.action_class or ACTION_REVIEW_HINT,
         }
 
 
@@ -61,6 +73,8 @@ class Rule:
     genres: tuple[str, ...] = ()
     layer: str = "general"
     status: str = "active"  # candidate | active | deprecated
+    library: str = LIBRARY_POSTCHECK  # precheck (PDF view) | postcheck (Markdown view)
+    action_class: str = ACTION_REVIEW_HINT  # hard_page | hard_block | review_hint
 
 
 class RuleRegistry:
@@ -85,8 +99,10 @@ class RuleRegistry:
         profile: GuardProfile | None = None,
         layer: str | None = None,
         status: str | None = None,
+        library: str | None = None,
+        action_class: str | None = None,
     ) -> list[Rule]:
-        """Filter registered rules by engine, inherited genre scope, root-cause layer, or lifecycle status."""
+        """Filter registered rules by engine, inherited genre scope, layer, status, library, or action_class."""
         lineage = set(profile.genre_lineage(genre)) if (genre and profile is not None) else ({genre} if genre else set())
         out: list[Rule] = []
         for rule in self._rules.values():
@@ -95,6 +111,10 @@ class RuleRegistry:
             if layer and rule.layer != layer:
                 continue
             if status and rule.status != status:
+                continue
+            if library and rule.library != library:
+                continue
+            if action_class and rule.action_class != action_class:
                 continue
             if genre and rule.genres and not (set(rule.genres) & lineage):
                 continue
@@ -131,11 +151,56 @@ class RuleRegistry:
             params = profile.rule_params(rule.rule_id) if profile is not None else {}
             hits = rule.fn(ctx, params)
             for f in hits:
+                if f.library is None:
+                    f.library = rule.library
+                if f.action_class is None:
+                    f.action_class = rule.action_class
                 ov = sev_overrides.get(f.rule_id)
                 if ov in (WARN, INFO):
                     f.severity = ov
                 findings.append(f)
         return findings
+
+
+def derive_page_action(findings: list[dict[str, Any]]) -> dict[str, Any]:
+    """Derive a single-page recommended action from postcheck/precheck finding dicts.
+
+    Priority:
+      1. ``ocr_page``    — at least one WARN finding with ``action_class == 'hard_page'``
+      2. ``crop_block``  — at least one WARN finding with ``action_class == 'hard_block'``
+      3. ``review_hint`` — non-empty findings that are soft hints or INFO notices
+      4. ``pass``        — no findings
+    """
+    hard_page: list[str] = []
+    hard_block: list[str] = []
+    hints: list[str] = []
+    for f in findings:
+        rid = str(f.get("rule_id", ""))
+        sev = str(f.get("severity", INFO)).lower()
+        ac = str(f.get("action_class") or ACTION_REVIEW_HINT)
+        if sev == WARN and ac == ACTION_HARD_PAGE:
+            if rid not in hard_page:
+                hard_page.append(rid)
+        elif sev == WARN and ac == ACTION_HARD_BLOCK:
+            if rid not in hard_block:
+                hard_block.append(rid)
+        elif rid and rid not in hints:
+            hints.append(rid)
+
+    if hard_page:
+        action = "ocr_page"
+    elif hard_block:
+        action = "crop_block"
+    elif hints:
+        action = "review_hint"
+    else:
+        action = "pass"
+    return {
+        "action": action,
+        "hard_page_rules": hard_page,
+        "hard_block_rules": hard_block,
+        "review_hint_rules": hints,
+    }
 
 
 def build_default_registry() -> RuleRegistry:

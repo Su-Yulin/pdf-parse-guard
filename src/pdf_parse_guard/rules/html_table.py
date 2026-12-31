@@ -5,7 +5,7 @@ import re
 from html.parser import HTMLParser
 from typing import Any
 
-from .base import WARN, Finding, Rule, RuleRegistry
+from .base import ACTION_HARD_BLOCK, ACTION_REVIEW_HINT, LIBRARY_POSTCHECK, WARN, Finding, Rule, RuleRegistry
 from .context import PageContext
 
 HTML_TABLE_RE = re.compile(r"<table\b[^>]*>[\s\S]*?</table>", re.IGNORECASE)
@@ -142,9 +142,17 @@ def _rule_html_table_shape(ctx: PageContext, params: dict[str, Any]) -> list[Fin
             )
             tail = head[1:] if len(head) >= 3 else head
             if not is_grouped_header and len(head) >= 3 and sum(1 for c in tail if not c) / max(1, len(tail)) >= 0.5:
-                findings.append(Finding("html_table_shape", "HTML table mostly empty header", WARN, "More than half of header cells are empty."))
+                findings.append(
+                    Finding(
+                        "html_table_shape",
+                        "HTML table mostly empty header",
+                        WARN,
+                        "More than half of header cells are empty.",
+                        action_class=ACTION_REVIEW_HINT,
+                    )
+                )
     return findings
 
 
 def register_html_table_rules(registry: RuleRegistry) -> None:
-    registry.register(Rule("html_table_shape", "table", WARN, "Expand HTML <table> rowspan/colspan grids and detect overflows, mismatches, and single-column collapse.", _rule_html_table_shape, layer="table_grid"))
+    registry.register(Rule("html_table_shape", "table", WARN, "Expand HTML <table> rowspan/colspan grids and detect overflows, mismatches, and single-column collapse.", _rule_html_table_shape, layer="table_grid", library=LIBRARY_POSTCHECK, action_class=ACTION_HARD_BLOCK))

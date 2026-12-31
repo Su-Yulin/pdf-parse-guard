@@ -12,86 +12,28 @@ Replacement format:
 from __future__ import annotations
 
 import re
-import unicodedata
 from pathlib import Path
 from typing import Any, Callable
 
-from .rules.html_table import HTML_TABLE_RE, HtmlTableGridParser
+from .rules.defects import (
+    DEFAULT_RUNAWAY_LEFT_DOT_REPEATS,
+    DEFAULT_RUNAWAY_SLASH_REPEATS,
+    code_defect_reason,
+    formula_defect_reason,
+    has_pua_or_replacement as _has_pua_or_replacement,
+    strip_math_meta as _strip_math_meta,
+    table_defect_reason,
+)
+from .rules.html_table import HTML_TABLE_RE
 
-_FORMULA_RUNAWAY_RE = re.compile(r"(?:\\\\[ \t]*(?:\n[ \t]*)?){10,}|(?:\\left\.[ \t]*){3,}")
-_FORMULA_SPACED_PROSE_RE = re.compile(r"(?<![A-Za-z\\])(?:[a-z]\s+){4,}[a-z](?![A-Za-z])")
 _TABLE_BLOCK_RE = re.compile(r"(?:^\s*\|.*\|\s*(?:\n|$)){2,}", re.M)
 _CODE_BLOCK_RE = re.compile(r"```[^\n]*\n[\s\S]*?```")
-_CODE_ENTITY_RE = re.compile(r"&lt;|&gt;|&amp;|\ufffd")
-_MATH_META_RE = re.compile(r"\\tag\{[^}]*\}|\\label\{[^}]*\}|\\nonumber")
 
 VALID_MODES = ("auto", "strict", "off")
 
 
-def _has_pua_or_replacement(text: str) -> bool:
-    return any(ch == "\ufffd" or unicodedata.category(ch) == "Co" for ch in text)
-
-
-def _strip_math_meta(tex: str) -> str:
-    return _MATH_META_RE.sub("", tex).strip()
-
-
 def _norm_ws(text: str) -> str:
     return re.sub(r"\s+", " ", text or "").strip()
-
-
-def table_defect_reason(text: str, *, max_span: int = 50) -> str | None:
-    """Element-level table health check for HTML <table> and Markdown pipe tables."""
-    t = (text or "").strip()
-    if not t:
-        return None
-    if _has_pua_or_replacement(t):
-        return "table contains PUA/replacement chars"
-
-    if "<table" in t.lower():
-        parser = HtmlTableGridParser(max_span=max_span)
-        try:
-            parser.feed(t)
-            parser.close()
-        except Exception:
-            return "malformed HTML table"
-        if parser.span_overflow:
-            return f"HTML table span overflow (>{max_span})"
-        widths = parser.col_count_per_row
-        if len(widths) >= 2:
-            common = max(set(widths), key=widths.count)
-            if any(w != common for w in widths):
-                return f"HTML table column mismatch (dominant={common})"
-            if all(w == 1 for w in widths) and len(parser.rows) >= 3:
-                avg_len = sum(len(re.sub(r"\s+", "", r[0])) for r in parser.rows) / len(parser.rows)
-                if avg_len >= 35:
-                    return "prose collapsed into single-column HTML table"
-        return None
-
-    rows = [ln.strip() for ln in t.splitlines() if re.match(r"^\s*\|.*\|\s*$", ln)]
-    data_rows = [r for r in rows if not re.match(r"^\|?\s*:?-{2,}", r)]
-    if len(data_rows) < 2:
-        return None
-    widths = [len(re.split(r"(?<!\\)\|", r.strip().strip("|"))) for r in data_rows]
-    common = max(set(widths), key=widths.count)
-    if any(w != common for w in widths):
-        return f"Markdown table column mismatch (dominant={common})"
-    if all(w == 1 for w in widths) and len(data_rows) >= 3:
-        avg_len = sum(len(re.sub(r"\s+", "", r.strip().strip("|"))) for r in data_rows) / len(data_rows)
-        if avg_len >= 35:
-            return "prose collapsed into single-column Markdown table"
-    return None
-
-
-def code_defect_reason(text: str) -> str | None:
-    """Element-level code block check for HTML entities or replacement characters."""
-    t = text or ""
-    if not t.strip():
-        return None
-    m = _CODE_ENTITY_RE.search(t)
-    if m:
-        return f"code block contains corrupted token ({m.group(0)})"
-    return None
 
 
 def should_crop_item(
@@ -120,27 +62,20 @@ def should_crop_item(
                 return f"tall formula (h={h_pt:.0f}pt)"
             if h_pt >= combo_h and page_w_pt > 0 and w_pt >= combo_w_ratio * page_w_pt:
                 return f"large complex formula ({w_pt:.0f}x{h_pt:.0f}pt)"
-        if not t:
-            return None
-        if "formula-not-decoded" in t:
-            return "formula-not-decoded"
-        if _has_pua_or_replacement(t):
-            return "formula contains PUA/replacement chars"
-        if "\\intertext" in t:
-            return "formula contains \\intertext"
-        if _FORMULA_RUNAWAY_RE.search(t):
-            return "runaway repetition loop"
-        cleaned = re.sub(r"\\begin\{[^}]+\}(?:\s*\{[^}]*\})?|\\end\{[^}]+\}|\\[A-Za-z]+", " ", t)
-        if _FORMULA_SPACED_PROSE_RE.search(cleaned):
-            return "spaced letters inside formula"
-        if to_mathml_fn is not None:
-            stripped = _strip_math_meta(t)
-            if stripped and to_mathml_fn(stripped, True) is None:
-                return "MathML compilation failed"
-        return None
+        return formula_defect_reason(
+            t,
+            to_mathml_fn=to_mathml_fn,
+            min_slash_repeats=int(c.get("min_slash_repeats", DEFAULT_RUNAWAY_SLASH_REPEATS)),
+            min_left_dot_repeats=int(c.get("min_left_dot_repeats", DEFAULT_RUNAWAY_LEFT_DOT_REPEATS)),
+        )
 
     if label == "table":
-        return table_defect_reason(t, max_span=int(c.get("max_span", 50)))
+        return table_defect_reason(
+            t,
+            max_span=int(c.get("max_span", 50)),
+            single_col_min_rows=int(c.get("single_col_min_rows", 3)),
+            single_col_min_avg_chars=float(c.get("single_col_min_avg_chars", 35.0)),
+        )
 
     if label == "code":
         return code_defect_reason(t)

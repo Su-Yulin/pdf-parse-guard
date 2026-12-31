@@ -15,6 +15,7 @@ from .iteration import (
     save_book_state,
 )
 from .probe import (
+    aggregate_pdf_page_meta,
     detect_pdf_profile,
     export_sample_pdf,
     pick_sample_pages,
@@ -42,6 +43,7 @@ __all__ = [
     "PageContext",
     "Rule",
     "RuleRegistry",
+    "aggregate_pdf_page_meta",
     "analyze_governance",
     "apply_toml_patch_to_user_file",
     "build_default_registry",

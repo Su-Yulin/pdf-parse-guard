@@ -5,8 +5,29 @@ import re
 import unicodedata
 from typing import Any
 
-from .base import INFO, WARN, Finding, Rule, RuleRegistry
+from .base import (
+    ACTION_HARD_BLOCK,
+    ACTION_HARD_PAGE,
+    ACTION_REVIEW_HINT,
+    INFO,
+    LIBRARY_POSTCHECK,
+    LIBRARY_PRECHECK,
+    WARN,
+    Finding,
+    Rule,
+    RuleRegistry,
+)
 from .context import PageContext
+from .defects import (
+    CODE_HARD_DAMAGE_RE,
+    CODE_SMART_QUOTE_RE,
+    DEFAULT_RUNAWAY_LEFT_DOT_REPEATS,
+    DEFAULT_RUNAWAY_SLASH_REPEATS,
+    FORMULA_SPACED_PROSE_RE,
+    RUNAWAY_RE,
+    build_runaway_re,
+    clean_latex_commands,
+)
 
 _REPLACEMENT_RE = re.compile(r"\ufffd")
 _HEADING_LETTER_SPACE_RE = re.compile(
@@ -14,7 +35,6 @@ _HEADING_LETTER_SPACE_RE = re.compile(
     re.M,
 )
 _INTERTEXT_RE = re.compile(r"\\intertext\s*\{")
-_MATH_SPACED_PROSE_RE = re.compile(r"(?<![A-Za-z\\])(?:[a-z]\s+){4,}[a-z](?![A-Za-z])")
 _INLINE_SLOT_GAP_RE = re.compile(
     r"\b(?:with|of|for|to|from)\s+(?:(?!\.{2,})[.,;:)])"
     r"|\b(?:where|let)\s+(?:and|or|is|are|=)\b"
@@ -34,8 +54,6 @@ _ZH_SPACED_RE = re.compile(r"(?:[\u4e00-\u9fff]\s+){4,}[\u4e00-\u9fff]")
 _LIGATURE_GARBLE_RE = re.compile(r"ﬃ|ﬄ|ﬁ|ﬂ|ffiffi|ffiff|∕")
 _SHORT_WORD_RUN_RE = re.compile(r"(?:\b[A-Za-zÄÖÜäöüß]{1,2}\b[ \t]+){7,}\b[A-Za-zÄÖÜäöüß]{1,2}\b")
 _TABLE_ROW_RE = re.compile(r"^\s*\|.*\|\s*$")
-_CODE_DAMAGE_RE = re.compile(r"&lt;|&gt;|&amp;|“|”|‘|’|\ufffd")
-_RUNAWAY_RE = re.compile(r"(?:\\\\\s*){20,}|(?:\\left\.\s*){3,}")
 _MATH_SPLIT_RE = re.compile(r"\$\$\s*\n?\s*[+=]")
 _TOC_RE = re.compile(r"(?i)\b(Inhaltsverzeichnis|Inhalt|Contents|Table of Contents)\b|目录")
 
@@ -88,31 +106,80 @@ def _rule_font_health(ctx: PageContext, params: dict[str, Any]) -> list[Finding]
         return []
     pua_thresh = float(params.get("pua_ratio_threshold", 0.001))
     prop_fonts = fs.get("no_tounicode_proprietary") or []
+    sym_latin_fonts = fs.get("no_tounicode_symbolic_latin") or []
+    diff_coded_fonts = fs.get("no_tounicode_diff_coded_fonts") or []
     type3_fonts = fs.get("type3_fonts") or []
     pua_ratio = float(fs.get("pua_ratio", 0.0) or 0.0)
-    parts: list[str] = []
+    pua_deco_only = bool(fs.get("pua_decorative_only", False))
+    warn_parts: list[str] = []
+    info_parts: list[str] = []
     snips: list[str] = []
     if prop_fonts:
-        parts.append(f"{len(prop_fonts)} proprietary math font(s) missing /ToUnicode")
+        warn_parts.append(f"{len(prop_fonts)} proprietary math font(s) missing /ToUnicode")
         snips.extend(prop_fonts[:3])
+    if sym_latin_fonts:
+        warn_parts.append(f"{len(sym_latin_fonts)} symbolic font(s) with predefined Latin encoding missing /ToUnicode")
+        snips.extend(sym_latin_fonts[:3])
     if type3_fonts:
-        parts.append(f"{len(type3_fonts)} /Type3 font(s)")
+        warn_parts.append(f"{len(type3_fonts)} /Type3 font(s)")
         snips.extend(type3_fonts[:2])
-    if pua_ratio > pua_thresh:
-        parts.append(f"native text layer has {pua_ratio:.2%} PUA characters")
-    if not parts:
+    if pua_ratio > pua_thresh and not pua_deco_only:
+        warn_parts.append(f"native text layer has {pua_ratio:.2%} PUA characters")
+    if diff_coded_fonts:
+        info_parts.append(f"{len(diff_coded_fonts)} font(s) with coded /Differences missing /ToUnicode")
+        snips.extend(diff_coded_fonts[:2])
+    if not warn_parts and not info_parts:
         return []
+    all_parts = warn_parts + info_parts
     if ctx.layer in ("scan", "broken"):
         return [
             Finding(
                 "font_health",
                 "Unhealthy source font table (bypassed via OCR)",
                 INFO,
-                "; ".join(parts) + f"; routed to {ctx.layer} OCR mode — spot-check digits and sub/superscripts.",
+                "; ".join(all_parts) + f"; routed to {ctx.layer} OCR mode — spot-check digits and sub/superscripts.",
                 snips[:4],
+                action_class=ACTION_REVIEW_HINT,
             )
         ]
-    return [Finding("font_health", "Unhealthy PDF font mapping", WARN, "; ".join(parts), snips[:4])]
+    if not warn_parts:
+        return [
+            Finding(
+                "font_health",
+                "Unmapped coded /Differences font present",
+                INFO,
+                "; ".join(info_parts) + "; spot-check for leaked legacy glyph names (legacy_glyph_leak).",
+                snips[:4],
+                action_class=ACTION_REVIEW_HINT,
+            )
+        ]
+    return [Finding("font_health", "Unhealthy PDF font mapping", WARN, "; ".join(all_parts), snips[:4])]
+
+
+def _rule_legacy_glyph_leak(ctx: PageContext, _params: dict[str, Any]) -> list[Finding]:
+    """Cross-check unmapped drawn /Differences coded glyph names against exported Markdown."""
+    glyphs = (ctx.font_stats or {}).get("no_tounicode_diff_coded_glyphs") or []
+    if not glyphs or not ctx.parsed_md:
+        return []
+    leaked: list[str] = []
+    for g in glyphs:
+        if len(g) < 3:
+            continue
+        if re.search(rf"\b{re.escape(g)}\b", ctx.parsed_md):
+            leaked.append(g)
+    if not leaked:
+        return []
+    return [
+        Finding(
+            "legacy_glyph_leak",
+            "Legacy glyph name leaked from unmapped font",
+            WARN,
+            f"{len(leaked)} unmapped /Differences glyph name(s) leaked literally into output.",
+            leaked[:6],
+            library=LIBRARY_POSTCHECK,
+            action_class=ACTION_HARD_PAGE,
+        )
+    ]
 
 
 def _rule_pdf_annotations(ctx: PageContext, _params: dict[str, Any]) -> list[Finding]:
@@ -145,8 +212,15 @@ def _rule_replacement(ctx: PageContext, _params: dict[str, Any]) -> list[Finding
     return [Finding("replacement", "Unicode health defect", WARN, ", ".join(parts), snips)]
 
 
-def _rule_runaway(ctx: PageContext, _params: dict[str, Any]) -> list[Finding]:
-    hits = _RUNAWAY_RE.findall(ctx.parsed_md)
+def _rule_runaway(ctx: PageContext, params: dict[str, Any]) -> list[Finding]:
+    sr = int(params.get("min_slash_repeats", DEFAULT_RUNAWAY_SLASH_REPEATS))
+    lr = int(params.get("min_left_dot_repeats", DEFAULT_RUNAWAY_LEFT_DOT_REPEATS))
+    pat = (
+        RUNAWAY_RE
+        if (sr == DEFAULT_RUNAWAY_SLASH_REPEATS and lr == DEFAULT_RUNAWAY_LEFT_DOT_REPEATS)
+        else build_runaway_re(sr, lr)
+    )
+    hits = pat.findall(ctx.parsed_md)
     if not hits:
         return []
     return [Finding("runaway", "Suspected decoder repetition loop", WARN, f"{len(hits)} runaway repeated sequence(s) detected.", [h[:40] for h in hits[:2]])]
@@ -165,32 +239,52 @@ def _rule_formula_swallows_prose(ctx: PageContext, _params: dict[str, Any]) -> l
         return []
     prose_trigrams = _word_trigrams(prose_scope(ctx.parsed_md))
     intertext_hits = overlap_hits = prose_hits = 0
-    snips: list[str] = []
+    hard_snips: list[str] = []
+    hint_snips: list[str] = []
     for blk in blocks:
         if _INTERTEXT_RE.search(blk):
             intertext_hits += 1
-            snips.append(re.sub(r"\s+", " ", blk).strip()[:60])
+            hard_snips.append(re.sub(r"\s+", " ", blk).strip()[:60])
             continue
-        cleaned = re.sub(r"\\begin\{[^}]+\}(?:\s*\{[^}]*\})?|\\end\{[^}]+\}|\\[A-Za-z]+", " ", blk)
+        cleaned = clean_latex_commands(blk)
         shared = _word_trigrams(cleaned) & prose_trigrams
         if shared:
             overlap_hits += 1
-            snips.append("overlap: " + " ".join(next(iter(shared))))
+            hint_snips.append("overlap: " + " ".join(next(iter(shared))))
             continue
-        m = _MATH_SPACED_PROSE_RE.search(cleaned)
+        m = FORMULA_SPACED_PROSE_RE.search(cleaned)
         if m:
             prose_hits += 1
-            snips.append(re.sub(r"\s+", " ", m.group(0)).strip()[:50])
-    if not intertext_hits and not overlap_hits and not prose_hits:
-        return []
-    parts: list[str] = []
-    if intertext_hits:
-        parts.append(f"{intertext_hits} block(s) with \\intertext")
+            hard_snips.append(re.sub(r"\s+", " ", m.group(0)).strip()[:50])
+    findings: list[Finding] = []
+    if intertext_hits or prose_hits:
+        hard_parts: list[str] = []
+        if intertext_hits:
+            hard_parts.append(f"{intertext_hits} block(s) with \\intertext")
+        if prose_hits:
+            hard_parts.append(f"{prose_hits} block(s) contain spaced single letters")
+        findings.append(
+            Finding(
+                "formula_swallows_prose",
+                "Formula/prose boundary defect",
+                WARN,
+                "; ".join(hard_parts),
+                hard_snips[:3],
+                action_class=ACTION_HARD_BLOCK,
+            )
+        )
     if overlap_hits:
-        parts.append(f"{overlap_hits} block(s) share 3-grams with prose")
-    if prose_hits:
-        parts.append(f"{prose_hits} block(s) contain spaced single letters")
-    return [Finding("formula_swallows_prose", "Formula/prose boundary defect", WARN, "; ".join(parts), snips[:3])]
+        findings.append(
+            Finding(
+                "formula_swallows_prose",
+                "Formula/prose boundary defect",
+                WARN,
+                f"{overlap_hits} block(s) share 3-grams with prose",
+                hint_snips[:3],
+                action_class=ACTION_REVIEW_HINT,
+            )
+        )
+    return findings
 
 
 def _rule_inline_math_displaced(ctx: PageContext, params: dict[str, Any]) -> list[Finding]:
@@ -331,12 +425,41 @@ def _rule_code_fence(ctx: PageContext, _params: dict[str, Any]) -> list[Finding]
     findings: list[Finding] = []
     fence_lines = sum(1 for ln in ctx.parsed_md.splitlines() if ln.strip().startswith("```"))
     if fence_lines % 2 == 1:
-        findings.append(Finding("code_fence", "Unclosed code fence", WARN, f"Odd number of code fence markers ({fence_lines})."))
+        findings.append(
+            Finding(
+                "code_fence",
+                "Unclosed code fence",
+                WARN,
+                f"Odd number of code fence markers ({fence_lines}).",
+                action_class=ACTION_REVIEW_HINT,
+            )
+        )
     if fence_lines >= 2:
         code_text = "\n".join(re.findall(r"```[^\n]*\n([\s\S]*?)```", ctx.parsed_md))
-        bad = _CODE_DAMAGE_RE.findall(code_text)
-        if bad:
-            findings.append(Finding("code_damage", "Corrupted characters in code block", WARN, f"{len(bad)} HTML entity/smart-quote/replacement char(s) inside code fence.", snippets(_CODE_DAMAGE_RE, code_text)))
+        hard = CODE_HARD_DAMAGE_RE.findall(code_text)
+        if hard:
+            findings.append(
+                Finding(
+                    "code_damage",
+                    "Corrupted characters in code block",
+                    WARN,
+                    f"{len(hard)} HTML entity/replacement char(s) inside code fence.",
+                    snippets(CODE_HARD_DAMAGE_RE, code_text),
+                    action_class=ACTION_HARD_BLOCK,
+                )
+            )
+        quotes = CODE_SMART_QUOTE_RE.findall(code_text)
+        if quotes:
+            findings.append(
+                Finding(
+                    "code_damage",
+                    "Smart quotes in code block",
+                    INFO,
+                    f"{len(quotes)} smart quote char(s) inside code fence (may be harmless prose comments).",
+                    snippets(CODE_SMART_QUOTE_RE, code_text),
+                    action_class=ACTION_REVIEW_HINT,
+                )
+            )
     return findings
 
 
@@ -384,28 +507,29 @@ def _rule_low_text(ctx: PageContext, params: dict[str, Any]) -> list[Finding]:
 
 def register_common_rules(registry: RuleRegistry) -> None:
     rules = [
-        Rule("font_health", "meta", WARN, "Detect proprietary math fonts missing /ToUnicode, Type3 fonts, and PUA ratios.", _rule_font_health, layer="font_cmap"),
-        Rule("pdf_annotations", "meta", INFO, "Note intrusive annotations (/FreeText, /Text, /Ink).", _rule_pdf_annotations, layer="layout_order"),
-        Rule("replacement", "prose", WARN, "Detect U+FFFD, Private Use Area (Co), control chars (Cc), and mojibake.", _rule_replacement, layer="encoding"),
-        Rule("runaway", "formula", WARN, "Detect decoder repetition loops (e.g., repeated \\\\ or \\left.).", _rule_runaway, layer="decoder_loop"),
-        Rule("math_split", "formula", WARN, "Detect display equations starting with + or =.", _rule_math_split, engines=("generic", "docling"), layer="formula_prose"),
-        Rule("formula_swallows_prose", "formula", WARN, "Check formula/prose boundaries via \\intertext and 3-gram overlap.", _rule_formula_swallows_prose, layer="formula_prose"),
-        Rule("inline_math_displaced", "prose", WARN, "Detect probable stripped/displaced inline math slots.", _rule_inline_math_displaced, layer="layout_order"),
-        Rule("heading_letter_spacing", "prose", INFO, "Detect wide letter-spaced decorative headings.", _rule_heading_letter_spacing, layer="serialization"),
-        Rule("inline_math_flattened", "prose", WARN, "Detect Unicode math operators outside LaTeX delimiters.", _rule_inline_math_flattened, layer="formula_prose"),
-        Rule("umlaut_gap", "prose", WARN, "Detect unexpected spaces before German umlauts/ß.", _rule_de_umlaut_gap, layer="encoding"),
-        Rule("hyphen_break", "prose", INFO, "Detect residual end-of-line hyphens and soft hyphens.", _rule_hyphen_break, layer="serialization"),
-        Rule("zh_spaced", "prose", WARN, "Detect CJK runs abnormally split by spaces.", _rule_zh_spaced, layer="serialization"),
-        Rule("spaced_letters", "formula", WARN, "Detect word letters split by spaces inside math mode.", _rule_spaced_letters, layer="formula_prose"),
-        Rule("ligature_garble", "prose", INFO, "Detect unexpanded typographic ligatures.", _rule_ligature_garble, layer="encoding"),
-        Rule("broken_words", "prose", WARN, "Detect consecutive 1–2 character fragments.", _rule_broken_words, layer="font_cmap"),
-        Rule("code_fence", "code", WARN, "Detect unclosed code fences and entity/smart-quote corruption.", _rule_code_fence, layer="serialization"),
-        Rule("image_missing", "page", WARN, "Detect missing referenced image files.", _rule_image_missing, layer="asset_integrity"),
-        Rule("math_fallback", "formula", INFO, "Note LaTeX blocks falling back to raw text in HTML preview.", _rule_math_fallback, layer="serialization"),
-        Rule("scanned_page", "page", INFO, "Note source PDF pages without a native text layer.", _rule_scanned_page, layer="font_cmap"),
-        Rule("slide_sparse", "page", WARN, "Detect nearly blank landscape pages.", _rule_slide_sparse, layer="layout_order"),
-        Rule("empty_page", "page", WARN, "Detect empty parsed pages.", _rule_empty_page, layer="layout_order"),
-        Rule("low_text", "page", WARN, "Detect drastic character drop vs native PDF text layer.", _rule_low_text, layer="layout_order"),
+        Rule("font_health", "meta", WARN, "Detect proprietary/ISO-contradicting math fonts missing /ToUnicode, Type3 fonts, and PUA ratios.", _rule_font_health, layer="font_cmap", library=LIBRARY_PRECHECK, action_class=ACTION_HARD_PAGE),
+        Rule("legacy_glyph_leak", "meta", WARN, "Detect literal legacy glyph names leaked from unmapped /Differences fonts (requires --pdf).", _rule_legacy_glyph_leak, layer="font_cmap", library=LIBRARY_POSTCHECK, action_class=ACTION_HARD_PAGE),
+        Rule("pdf_annotations", "meta", INFO, "Note intrusive annotations (/FreeText, /Text, /Ink).", _rule_pdf_annotations, layer="layout_order", library=LIBRARY_PRECHECK, action_class=ACTION_REVIEW_HINT),
+        Rule("replacement", "prose", WARN, "Detect U+FFFD, Private Use Area (Co), control chars (Cc), and mojibake.", _rule_replacement, layer="encoding", library=LIBRARY_POSTCHECK, action_class=ACTION_HARD_PAGE),
+        Rule("runaway", "formula", WARN, "Detect decoder repetition loops (e.g., repeated \\\\ or \\left.).", _rule_runaway, layer="decoder_loop", library=LIBRARY_POSTCHECK, action_class=ACTION_HARD_BLOCK),
+        Rule("math_split", "formula", WARN, "Detect display equations starting with + or =.", _rule_math_split, engines=("generic", "docling"), layer="formula_prose", library=LIBRARY_POSTCHECK, action_class=ACTION_REVIEW_HINT),
+        Rule("formula_swallows_prose", "formula", WARN, "Check formula/prose boundaries via \\intertext and 3-gram overlap.", _rule_formula_swallows_prose, layer="formula_prose", library=LIBRARY_POSTCHECK, action_class=ACTION_REVIEW_HINT),
+        Rule("inline_math_displaced", "prose", WARN, "Detect probable stripped/displaced inline math slots.", _rule_inline_math_displaced, layer="layout_order", library=LIBRARY_POSTCHECK, action_class=ACTION_REVIEW_HINT),
+        Rule("heading_letter_spacing", "prose", INFO, "Detect wide letter-spaced decorative headings.", _rule_heading_letter_spacing, layer="serialization", library=LIBRARY_POSTCHECK, action_class=ACTION_REVIEW_HINT),
+        Rule("inline_math_flattened", "prose", WARN, "Detect Unicode math operators outside LaTeX delimiters.", _rule_inline_math_flattened, layer="formula_prose", library=LIBRARY_POSTCHECK, action_class=ACTION_REVIEW_HINT),
+        Rule("umlaut_gap", "prose", WARN, "Detect unexpected spaces before German umlauts/ß.", _rule_de_umlaut_gap, layer="encoding", library=LIBRARY_POSTCHECK, action_class=ACTION_REVIEW_HINT),
+        Rule("hyphen_break", "prose", INFO, "Detect residual end-of-line hyphens and soft hyphens.", _rule_hyphen_break, layer="serialization", library=LIBRARY_POSTCHECK, action_class=ACTION_REVIEW_HINT),
+        Rule("zh_spaced", "prose", WARN, "Detect CJK runs abnormally split by spaces.", _rule_zh_spaced, layer="serialization", library=LIBRARY_POSTCHECK, action_class=ACTION_REVIEW_HINT),
+        Rule("spaced_letters", "formula", WARN, "Detect word letters split by spaces inside math mode.", _rule_spaced_letters, layer="formula_prose", library=LIBRARY_POSTCHECK, action_class=ACTION_REVIEW_HINT),
+        Rule("ligature_garble", "prose", INFO, "Detect unexpanded typographic ligatures.", _rule_ligature_garble, layer="encoding", library=LIBRARY_POSTCHECK, action_class=ACTION_REVIEW_HINT),
+        Rule("broken_words", "prose", WARN, "Detect consecutive 1–2 character fragments.", _rule_broken_words, layer="font_cmap", library=LIBRARY_POSTCHECK, action_class=ACTION_REVIEW_HINT),
+        Rule("code_fence", "code", WARN, "Detect unclosed code fences and entity/smart-quote corruption.", _rule_code_fence, layer="serialization", library=LIBRARY_POSTCHECK, action_class=ACTION_HARD_BLOCK),
+        Rule("image_missing", "page", WARN, "Detect missing referenced image files.", _rule_image_missing, layer="asset_integrity", library=LIBRARY_POSTCHECK, action_class=ACTION_HARD_PAGE),
+        Rule("math_fallback", "formula", INFO, "Note LaTeX blocks falling back to raw text in HTML preview.", _rule_math_fallback, layer="serialization", library=LIBRARY_POSTCHECK, action_class=ACTION_REVIEW_HINT),
+        Rule("scanned_page", "page", INFO, "Note source PDF pages without a native text layer.", _rule_scanned_page, layer="font_cmap", library=LIBRARY_PRECHECK, action_class=ACTION_HARD_PAGE),
+        Rule("slide_sparse", "page", WARN, "Detect nearly blank landscape pages.", _rule_slide_sparse, layer="layout_order", library=LIBRARY_POSTCHECK, action_class=ACTION_REVIEW_HINT),
+        Rule("empty_page", "page", WARN, "Detect empty parsed pages.", _rule_empty_page, layer="layout_order", library=LIBRARY_POSTCHECK, action_class=ACTION_HARD_PAGE),
+        Rule("low_text", "page", WARN, "Detect drastic character drop vs native PDF text layer.", _rule_low_text, layer="layout_order", library=LIBRARY_POSTCHECK, action_class=ACTION_HARD_PAGE),
     ]
     for r in rules:
         registry.register(r)

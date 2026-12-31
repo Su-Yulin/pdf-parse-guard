@@ -1,0 +1,164 @@
+"""Shared pure defect-detection helpers used by both postcheck rules and fallback_crop.
+
+Centralizing these predicates prevents regex/threshold drift between QA rules
+(``rules/``) and element-level visual fallback cropping (``fallback_crop.py``).
+"""
+from __future__ import annotations
+
+import re
+import unicodedata
+from typing import Callable
+
+DEFAULT_RUNAWAY_SLASH_REPEATS = 10
+DEFAULT_RUNAWAY_LEFT_DOT_REPEATS = 3
+
+FORMULA_SPACED_PROSE_RE = re.compile(r"(?<![A-Za-z\\])(?:[a-z]\s+){4,}[a-z](?![A-Za-z])")
+CODE_HARD_DAMAGE_RE = re.compile(r"&lt;|&gt;|&amp;|\ufffd")
+CODE_SMART_QUOTE_RE = re.compile(r"[“”‘’]")
+MATH_META_RE = re.compile(r"\\tag\{[^}]*\}|\\label\{[^}]*\}|\\nonumber")
+MD_TABLE_ROW_RE = re.compile(r"^\s*\|.*\|\s*$")
+MD_SEP_ROW_RE = re.compile(r"^\|?\s*:?-{2,}")
+
+
+def build_runaway_re(
+    min_slash_repeats: int = DEFAULT_RUNAWAY_SLASH_REPEATS,
+    min_left_dot_repeats: int = DEFAULT_RUNAWAY_LEFT_DOT_REPEATS,
+) -> re.Pattern[str]:
+    """Build compiled regex matching repeated ``\\\\`` or ``\\left.`` decoder loops."""
+    sr = max(2, int(min_slash_repeats))
+    lr = max(2, int(min_left_dot_repeats))
+    return re.compile(rf"(?:\\\\[ \t]*(?:\n[ \t]*)?){{{sr},}}|(?:\\left\.[ \t]*){{{lr},}}")
+
+
+RUNAWAY_RE = build_runaway_re()
+
+
+def has_pua_or_replacement(text: str) -> bool:
+    """Return True when ``text`` contains U+FFFD or Unicode Private Use Area chars."""
+    return any(ch == "\ufffd" or unicodedata.category(ch) == "Co" for ch in (text or ""))
+
+
+def strip_math_meta(tex: str) -> str:
+    """Remove LaTeX numbering/label commands before MathML compilation checks."""
+    return MATH_META_RE.sub("", tex or "").strip()
+
+
+def clean_latex_commands(tex: str) -> str:
+    """Strip environment wrappers and macro names before spaced-prose scanning."""
+    return re.sub(r"\\begin\{[^}]+\}(?:\s*\{[^}]*\})?|\\end\{[^}]+\}|\\[A-Za-z]+", " ", tex or "")
+
+
+def formula_defect_reason(
+    text: str,
+    *,
+    to_mathml_fn: Callable[[str, bool], str | None] | None = None,
+    min_slash_repeats: int = DEFAULT_RUNAWAY_SLASH_REPEATS,
+    min_left_dot_repeats: int = DEFAULT_RUNAWAY_LEFT_DOT_REPEATS,
+) -> str | None:
+    """Return a concise defect reason when a single formula block is verifiably broken."""
+    t = (text or "").strip()
+    if not t:
+        return None
+    if "formula-not-decoded" in t:
+        return "formula-not-decoded"
+    if has_pua_or_replacement(t):
+        return "formula contains PUA/replacement chars"
+    if "\\intertext" in t:
+        return "formula contains \\intertext"
+    runaway_pat = (
+        RUNAWAY_RE
+        if (
+            min_slash_repeats == DEFAULT_RUNAWAY_SLASH_REPEATS
+            and min_left_dot_repeats == DEFAULT_RUNAWAY_LEFT_DOT_REPEATS
+        )
+        else build_runaway_re(min_slash_repeats, min_left_dot_repeats)
+    )
+    if runaway_pat.search(t):
+        return "runaway repetition loop"
+    if FORMULA_SPACED_PROSE_RE.search(clean_latex_commands(t)):
+        return "spaced letters inside formula"
+    if to_mathml_fn is not None:
+        stripped = strip_math_meta(t)
+        if stripped and to_mathml_fn(stripped, True) is None:
+            return "MathML compilation failed"
+    return None
+
+
+def table_defect_reason(
+    text: str,
+    *,
+    max_span: int = 50,
+    single_col_min_rows: int = 3,
+    single_col_min_avg_chars: float = 35.0,
+) -> str | None:
+    """Element-level table health check for HTML ``<table>`` and Markdown pipe tables."""
+    t = (text or "").strip()
+    if not t:
+        return None
+    if has_pua_or_replacement(t):
+        return "table contains PUA/replacement chars"
+
+    if "<table" in t.lower():
+        from .html_table import HtmlTableGridParser
+
+        parser = HtmlTableGridParser(max_span=max_span)
+        try:
+            parser.feed(t)
+            parser.close()
+        except Exception:
+            return "malformed HTML table"
+        if parser.span_overflow:
+            return f"HTML table span overflow (>{max_span})"
+        widths = parser.col_count_per_row
+        if len(widths) >= 2:
+            common = max(set(widths), key=widths.count)
+            if any(w != common for w in widths):
+                return f"HTML table column mismatch (dominant={common})"
+            if all(w == 1 for w in widths) and len(parser.rows) >= single_col_min_rows:
+                avg_len = sum(len(re.sub(r"\s+", "", r[0])) for r in parser.rows) / len(parser.rows)
+                if avg_len >= single_col_min_avg_chars:
+                    return "prose collapsed into single-column HTML table"
+        return None
+
+    rows = [ln.strip() for ln in t.splitlines() if MD_TABLE_ROW_RE.match(ln)]
+    data_rows = [r for r in rows if not MD_SEP_ROW_RE.match(r)]
+    if len(data_rows) < 2:
+        return None
+    widths = [len(re.split(r"(?<!\\)\|", r.strip().strip("|"))) for r in data_rows]
+    common = max(set(widths), key=widths.count)
+    if any(w != common for w in widths):
+        return f"Markdown table column mismatch (dominant={common})"
+    if all(w == 1 for w in widths) and len(data_rows) >= single_col_min_rows:
+        avg_len = sum(len(re.sub(r"\s+", "", r.strip().strip("|"))) for r in data_rows) / len(data_rows)
+        if avg_len >= single_col_min_avg_chars:
+            return "prose collapsed into single-column Markdown table"
+    return None
+
+
+def code_defect_reason(text: str) -> str | None:
+    """Element-level code block check for hard corruption (HTML entities or U+FFFD)."""
+    t = text or ""
+    if not t.strip():
+        return None
+    m = CODE_HARD_DAMAGE_RE.search(t)
+    if m:
+        return f"code block contains corrupted token ({m.group(0)})"
+    return None
+
+
+__all__ = [
+    "CODE_HARD_DAMAGE_RE",
+    "CODE_SMART_QUOTE_RE",
+    "DEFAULT_RUNAWAY_LEFT_DOT_REPEATS",
+    "DEFAULT_RUNAWAY_SLASH_REPEATS",
+    "FORMULA_SPACED_PROSE_RE",
+    "MATH_META_RE",
+    "RUNAWAY_RE",
+    "build_runaway_re",
+    "clean_latex_commands",
+    "code_defect_reason",
+    "formula_defect_reason",
+    "has_pua_or_replacement",
+    "strip_math_meta",
+    "table_defect_reason",
+]
