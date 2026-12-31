@@ -4,9 +4,9 @@ Use this reference when handling blocks that OCR/VLM models cannot reliably seri
 
 ---
 
-## 1. Minimal Image-Crop Fallback (`pdf_parse_guard.fallback_crop`)
+## 1. Minimal Image-Crop Fallback (`crop-blocks` CLI & `pdf_parse_guard.fallback_crop`)
 
-`pdf_parse_guard.fallback_crop` is an engine-agnostic Python post-processing module shared across Docling and MinerU. It requires optional Pillow (`pip install ".[crop]"` or `pip install Pillow`).
+Both the `crop-blocks` CLI and the underlying `pdf_parse_guard.fallback_crop` module share the same defect-detection core as `postcheck`, keeping behavior symmetrical across Docling and MinerU. Rendering PNGs requires optional Pillow (`pip install "pdf-parse-guard[crop]"`); `--dry-run` plans and rewrites Markdown markers with zero Pillow dependency.
 
 ### Three modes
 
@@ -15,6 +15,18 @@ Use this reference when handling blocks that OCR/VLM models cannot reliably seri
 | **`auto` (default)** | Replaces a block **only** when element-level defect signals trigger (formula: undecoded marker, PUA/replacement chars, `\intertext`, runaway loops, spaced-out single letters, MathML compile failure; table: `rowspan`/`colspan > 50`, column mismatch, single-column prose collapse, garbled chars; code: unescaped `&lt;`/`&gt;`/`&amp;` or replacement chars). Healthy large equations stay untouched. |
 | **`strict`** | Adds geometric size thresholds for large display equations on top of `auto`. |
 | **`off`** | Disables image-crop fallback. |
+
+### CLI Usage (`crop-blocks`)
+
+Pass a JSON list (or `{"elements": [...]}`) of `{label, page_no, bbox, text}` blocks using normalized `[x0, y0, x1, y1]` coordinates:
+
+```bash
+# Preview/plan marker replacements without Pillow PNG rendering
+pdf-parse-guard crop-blocks path/to/parsed.md --pdf sample.pdf --elements blocks.json --mode auto --dry-run -o patched.md --json
+
+# Render actual PNG crops (requires optional Pillow: pip install "pdf-parse-guard[crop]")
+pdf-parse-guard crop-blocks path/to/parsed.md --pdf sample.pdf --elements blocks.json --mode auto --images-dir ./images -o patched.md
+```
 
 ### Matching & write-back format
 

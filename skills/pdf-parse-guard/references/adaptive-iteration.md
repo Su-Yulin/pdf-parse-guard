@@ -1,29 +1,78 @@
 # Adaptive Iteration, Two-Stage Generalization & Maintenance (`v0.3.0`)
 
-> **v0.3 quick aliases**: All legacy commands below remain supported. New primary names: `precheck`/`classify` (`probe`), `postcheck` (`check`), `compare-reports` (`compare`), `loop` (`iterate`), `param-tune` (`iterate search`), `maintain sampling-priorities / genres / rules` (`evolve priorities / taxonomy / govern`), plus new `run`, `crop-blocks`, `generalize first / merge`, and `export-contribution`.
-> In VLM-driven loops, keep `--html` **off** by default and consume `page_actions` JSON directly.
+Use this reference for **VLM-driven rule growth (`generalize`)**, **multi-round single-book loops (`loop` / `param-tune`)**, **cross-book maintenance (`maintain`)**, and **community flywheel exports (`export-contribution`)**.
 
-Use this reference when tuning presets and growing rules across multiple rounds or multiple books. Always keep **Docling** and **MinerU** tracks strictly separate (separate `--engine`, state directories, and `*_bank.json` files).
+Always keep **Docling** and **MinerU** tracks strictly separate (separate `--engine`, state directories, secondary libraries, and `*_bank.json`). In VLM-driven loops, keep `--html` **off** by default and consume `page_actions` JSON directly.
+
+> Legacy aliases remain supported: `iterate` (`loop`), `iterate search` (`param-tune`), `evolve priorities/taxonomy/govern` (`maintain sampling-priorities/genres/rules`), `probe` (`precheck`/`classify`), `check` (`postcheck`), `compare` (`compare-reports`).
 
 ---
 
-## 1. Single-Book Closed-Loop Iteration (`iterate`)
+## 1. Two-Stage Dual-Perspective Generalization (`generalize`)
+
+When a VLM (or human note routed to the VLM) spots parsing errors missed by your formal secondary library, solidify them in two stages **per document**:
+
+### Stage 1: Preliminary per-page generalization (`generalize first`)
+
+Log uncaptured issues split into **PDF view** (`precheck`) and **Markdown view** (`postcheck`) in `page_issues.json`, verify each preliminary rule catches that page, guard common body fonts from over-generalization, and write into a **2-list per-document temporary cache** (dedupe + conflict flags only; never edits the formal library):
+
+```bash
+pdf-parse-guard generalize first \
+  --cache book_cache.json \
+  --issues page_issues.json \
+  --secondary local_rules.json \
+  --book-id book_1 \
+  --engine docling \
+  --json
+```
+
+Minimal `page_issues.json` schema (`kind` ∈ `font_family` | `glyph_leak` | `pattern` | `preset_note`; `perspective` ∈ `precheck`/`pdf` | `postcheck`/`markdown`):
+
+```json
+{
+  "issues": [
+    {"perspective": "precheck", "kind": "font_family", "raw_value": "/XYMathBoldMT", "page_no": 12, "note": "math font"},
+    {"perspective": "postcheck", "kind": "glyph_leak", "raw_value": "HS11005", "page_no": 12, "pdf_only": true, "sample_text": "a HS11005 b"},
+    {"perspective": "postcheck", "kind": "pattern", "raw_value": "BADTOKEN_[0-9]+", "page_no": 12, "sample_text": "foo BADTOKEN_42"}
+  ]
+}
+```
+
+Repeat across sampled pages in the document until all issues spotted by the VLM are caught.
+
+### Stage 2: Secondary generalization & merge (`generalize merge`)
+
+When finishing the document, deduplicate, resolve conflicts conservatively (`review_hint` wins), **move pure-PDF rules left into `precheck` whenever feasible**, merge into your local formal dual library, and **clear the temporary cache**:
+
+```bash
+pdf-parse-guard generalize merge \
+  --cache book_cache.json \
+  --secondary local_rules.json \
+  --book-id book_1 \
+  --engine docling \
+  --toml-out local_rules.toml \
+  --json
+```
+
+---
+
+## 2. Single-Book Multi-Round Loop (`loop` & `param-tune`)
 
 ### Step A: Initialize the book state ledger
 
 ```bash
-pdf-parse-guard iterate init path/to/book.pdf --engine mineru --mode balanced --state states/book1.json --tag source=library
+pdf-parse-guard loop init path/to/book.pdf --engine mineru --mode balanced --state states/book1.json --tag source=library
 ```
 
-Optional flags: `--mode light|balanced|thorough` (default `balanced`), `--config my_profile.toml`, `--lang en|de|zh|multi`, `--layer native|broken|scan`, `--genre <name>`, repeatable `--tag key=value` (tags help `evolve taxonomy` detect split axes), `--json`.
+Optional flags: `--mode light|balanced|thorough` (default `balanced`), `--config my_profile.toml`, `--lang en|de|zh|multi`, `--layer native|broken|scan`, `--genre <name>`, repeatable `--tag key=value`, `--json`.
 
 | Mode | `batch_size` | `K` (clean rounds) | Min coverage (pages / ratio) | `max_rounds` | `stagnation_rounds` | Use case |
 | --- | :---: | :---: | :---: | :---: | :---: | --- |
-| `light` | `4` | `2` | `8` / `3%` | `5` | `2` | Light spot-check (still requires 2 clean rounds) |
-| `balanced` (default) | `4` | `2` | `12` / `5%` | `6` | `2` | Everyday balance (smaller batches, safer per-round runtimes) |
-| `thorough` | `6` | `3` | `20` / `8%` | `10` | `3` | Strict sign-off for core textbooks and dense layouts |
+| `light` | `4` | `2` | `8` / `3%` | `5` | `2` | Light spot-check (requires 2 clean rounds) |
+| `balanced` (default) | `4` | `2` | `12` / `5%` | `6` | `2` | Everyday balance |
+| `thorough` | `6` | `3` | `20` / `8%` | `10` | `3` | Strict sign-off for core textbooks |
 
-*(Any flat key placed directly under `[iteration]` in your custom TOML—e.g. `max_rounds = 4`—overrides the chosen mode's default.)*
+*(Flat keys under `[iteration]` in your TOML override the chosen mode's defaults.)*
 
 ### Step B: Sample unseen pages with memory
 
@@ -31,104 +80,110 @@ Optional flags: `--mode light|balanced|thorough` (default `balanced`), `--config
 pdf-parse-guard sample path/to/book.pdf --state states/book1.json --max-pages 4 --export-pdf round1.pdf -o round1_sample.json
 ```
 
-Passing `--state` automatically:
-- excludes previously seen pages (`seen_pages`),
-- shifts the candidate window for `round >= 2`,
-- applies `random_slots` (or explicit `--random-slots` / `--seed`) for deterministic exploration.
+Passing `--state` automatically excludes `seen_pages`, shifts the candidate window for `round >= 2`, and applies `random_slots`.
 
-### Step C: Parse externally and check
-
-Run Docling or MinerU on `round1.pdf`, then evaluate the Markdown output while recording the original PDF page number:
+### Step C: Parse externally and postcheck
 
 ```bash
-pdf-parse-guard check path/to/parsed.md --pdf round1.pdf --page-no 12 --engine mineru -o round1_summary.json
+pdf-parse-guard postcheck path/to/parsed.md --pdf round1.pdf --page-no 12 --engine mineru -o round1_summary.json
 ```
 
-*(Prefer `-o` / `--json-out` over shell `>` for UTF-8 safety on Windows. Optional `--elapsed <sec>` records runtime for speed-aware comparisons. Pass `--page-no <N>` only when checking a **single-page** extract; for a **merged multi-page mini-PDF**, omit `--page-no` so default `1` allows `iterate record` to recognize it as a batch-collapsed check rather than attributing all findings only to page `<N>`.)*
+*(Pass `--page-no <N>` only for a single-page extract; omit it for a merged multi-page mini-PDF so `loop record` recognizes it as a batch-collapsed check. Prefer `-o` over shell `>` on Windows.)*
 
 ### Step D: Record explore or regression round
 
 ```bash
-pdf-parse-guard iterate record --state states/book1.json --sample round1_sample.json --summary round1_summary.json --mode explore --bank mineru_bank.json
+pdf-parse-guard loop record --state states/book1.json --sample round1_sample.json --summary round1_summary.json --mode explore --bank mineru_bank.json
 ```
 
-- Use `--mode explore` for unseen pages and `--mode regression` when re-checking previously failing pages after a preset tweak.
-- Use `--false-positive RULE_ID` (repeatable) if visual review confirms a finding is a false positive.
-- Keep separate regression banks per engine: `docling_bank.json` vs `mineru_bank.json`.
-- **Bank write timing**: `*_bank.json` is created or updated **only once a book reaches converged status** (meeting both `consecutive_ok_rounds` and minimum coverage from the chosen `--mode`; under default `balanced`, `K=2` and `max(12, ceil(total * 0.05))`). Nothing is written to the bank while `status=CONTINUE`. In `v0.2.1+`, `iterate record` prints `bank: deferred (...)` explicitly until convergence.
+- `--mode explore` for unseen pages; `--mode regression` when re-checking past failing pages.
+- `--false-positive RULE_ID` (repeatable) if visual review confirms a false alarm.
+- Separate banks per engine: `docling_bank.json` vs `mineru_bank.json`.
+- `*_bank.json` is written **only once a book reaches `status=CONVERGED`** (`bank: deferred (...)` printed otherwise).
 
-### Per-Round Progress Template (keep users informed without spinners)
-
-Emit concise 1–2 line plain-language updates **in the user's language** (keeping CLI flags, file paths, and rule IDs verbatim) at each milestone instead of running silently:
-- **Before external parse**: `[Round 2/6] Picked 2 unseen pages (P.2, P.75); running MinerU (standard/txt), typically ~10–30s…`
-- **After `iterate record` (`CONTINUE`)**: `[Round 2 done] 1 formula WARN added to regression | coverage=4/21 pages, clean_streak=0/2 rounds (bank deferred until CONVERGED) | Next: run iterate search and re-check past failing pages.`
-- **On stop (`CONVERGED` / `TRIPPED`)**: `[CONVERGED] Locked mineru(standard/txt) after 2 clean rounds (21/21 coverage); regression bank updated.` (or list `residual_issues` if `TRIPPED`).
-
-*(Example in Chinese: `【第 2 轮完成】新页检出 1 处 WARN，已加入回归池｜覆盖 4/21 页，连续达标 0/2 轮（bank 将在收敛后自动生成）｜下一步：运行 iterate search 并复查旧出错页。`)*
-
-### Step E: Guided parameter search & status check
+### Step E: Auxiliary parameter tuning & status (`param-tune`, `loop status`)
 
 ```bash
-# Suggest the next small directed trial (quality strictly before speed)
-pdf-parse-guard iterate search --state states/book1.json --config my_profile.toml
+# Suggest next small directed trial (quality strictly before speed)
+pdf-parse-guard param-tune --state states/book1.json --config my_profile.toml
 
-# Optionally probe one faster step after achieving 0 WARN
-pdf-parse-guard iterate search --state states/book1.json --config my_profile.toml --optimize-speed
+# Optionally probe one faster step after 0 WARN
+pdf-parse-guard param-tune --state states/book1.json --config my_profile.toml --optimize-speed
 
-# Check convergence, circuit-breaker stop reason, and residual issues
-pdf-parse-guard iterate status --state states/book1.json --json
+# Check convergence, stop reason, residual issues, and version/commit provenance
+pdf-parse-guard loop status --state states/book1.json --json
 ```
 
-- **Docling search**: symptom-directed single-variable toggles.
-- **MinerU search**: tier ladder (`flash` / `basic` / `standard` / `advanced`) with hard OCR pruning on broken/scan layers.
-- Books converge after consecutive clean rounds with minimum coverage, or stop cleanly on max rounds / exhausted pool / stagnation with a `residual_issues` list.
+*(Shortcut `pdf-parse-guard param-tune` is equivalent to `pdf-parse-guard loop param-tune`.)*
+
+### Per-Round Progress Template
+
+Emit concise 1–2 line plain-language updates matching the user's language (no spinners):
+- **Before parse**: `[Round 2/6] Picked 2 unseen pages (P.2, P.75); running MinerU (standard/txt), ~10–30s…`
+- **After `loop record`**: `[Round 2 done] 1 formula WARN added to regression | coverage=4/21 pages, clean_streak=0/2 (bank deferred until CONVERGED) | Next: param-tune and regress failing pages.`
+- **On stop (`CONVERGED` / `TRIPPED`)**: summarize final preset, bank update, or `residual_issues`.
 
 ---
 
-## 2. Cross-Book Evolution & Taxonomy (`evolve`)
+## 3. Cross-Book Maintenance (`maintain`)
 
-### Re-rank sampling priorities from real hit rates
-
-```bash
-pdf-parse-guard evolve priorities ./states/ --engine mineru --min-samples 2 --write-config my_profile.toml
-```
-
-Writes `[sampling.genre_priority]` updates **only** to the user-owned TOML (`my_profile.toml`), never to the bundled default profile. Omit `--write-config` to preview suggestions only.
-
-### Detect taxonomy split or merge signals
+### Re-rank high-risk sampling order
 
 ```bash
-pdf-parse-guard evolve taxonomy ./states/ --engine mineru --json
+pdf-parse-guard maintain sampling-priorities ./states/ --engine mineru --min-samples 2 --write-config my_profile.toml
 ```
 
-Buckets `preset_conflict` signals by `(engine, genre, layer)` so cross-layer differences (for example, `native` vs `broken`) do not trigger false splits. Emits minimal `[genres.<child>]` TOML patches using `extends` inheritance (override only differing fields) and merge proposals when sibling subtypes behave identically.
+Writes `[sampling.genre_priority]` **only** to your user-owned TOML (`my_profile.toml`), never bundled defaults.
+
+### Detect genre split or merge signals
+
+```bash
+pdf-parse-guard maintain genres ./states/ --engine mineru --json
+```
+
+Buckets `preset_conflict` by `(engine, genre, layer)` so cross-layer differences do not trigger false splits; emits minimal `[genres.<child>]` TOML patches using `extends` inheritance.
 
 ### Rule governance & generalization audit
 
 ```bash
-pdf-parse-guard evolve govern ./states/ --ledger local_ledger.json --config my_profile.toml --now --json
+pdf-parse-guard maintain rules ./states/ --ledger local_ledger.json --config my_profile.toml --now --json
 ```
 
-- By default, a soft reminder triggers when candidate rules reach `[governance].generalize_threshold = 3` (configurable in TOML; set `0` to disable automatic reminders).
-- Pass `--now` to run the consolidation and rule-conflict audit immediately regardless of the threshold.
-- **v0.2.3+ high-FP audit**: Also flags universally noisy `active` rules (`high_fp_rules` / `[HIGH_FP]` when `hits >= 3` and `fp_rate >= fp_conflict_high`), advising to stop piling blacklist patches and rewrite as a structural invariant or PDF ground-truth check (or downgrade/deprecate).
+- Soft reminder triggers at `[governance].generalize_threshold = 3` (set `0` to disable).
+- `--now` runs the audit immediately and flags universally noisy `active` rules (`high_fp_rules` when `hits >= 3` and `fp_rate >= fp_conflict_high`).
 
 ---
 
-## 3. Rule Filtering & Generalization Policy
+## 4. Sanitized Community Flywheel Export (`export-contribution`)
 
-Filter rules by inheritance scope, root-cause layer, or lifecycle status:
+Export local rules, custom genres, and notes with book titles, paths, and copyrighted text stripped for GitHub PR/Issue review:
 
 ```bash
-pdf-parse-guard rules --genre stem_textbook --status active --json
-pdf-parse-guard rules --layer unicode --config my_profile.toml
+pdf-parse-guard export-contribution \
+  --secondary local_rules.json \
+  --profile my_profile.toml \
+  --notes "Optional short context" \
+  -o contrib.json \
+  --md-out pr_body.md
 ```
 
-When adding or adjusting rules (per `PATCH_LEDGER.md`):
-- **Never hardcode book titles, publisher names, or local file paths** in core code or shared presets.
-- **No blacklist whack-a-mole (`v0.2.3+`)**: If a heuristic rule needs a *second* word/suffix/adverb/unit exception patch, stop patching and rewrite it as a structural invariant, PDF ground-truth verification, or scoped `[rules.genre_disabled]` override (otherwise downgrade or deprecate it).
-- **Offline re-audit gate (`v0.2.3+`)**: Synthetic `pytest` tests alone are not enough—after changing any rule, re-run it offline against saved real outputs to confirm false positives dropped without losing real defects.
-- Generalize recurring fixes into root-cause invariant checks (conservation, Unicode properties, HTML/MathML parsability) with paired positive (failing) and negative (healthy) regression tests.
-- **v0.2 MinerU preset note**: `broken` text layers have dedicated `[mineru.broken_genres]` overrides—broken-layer `dictionary` escalates to `standard`/`ocr` (`disable_image_analysis = false`; healthy native `dictionary` stays on `flash`/`txt`), and in `v0.2.3+` broken-layer `code_book` also escalates to `standard`/`ocr` (`disable_image_analysis = false`; native stays on `basic`/`txt`).
-- **v0.2.2 dictionary rule defaults**: `dictionary` disables `inline_math_flattened`, `inline_math_displaced`, and `umlaut_gap` by default via `[rules.genre_disabled]` (re-enable for math dictionaries via `[rules.genre_enabled]`), and `inline_math_flattened` masks IPA slash pronunciations such as `/...∫.../`.
-- **v0.2.3 rule & QA refinements**: `umlaut_gap` dropped suffix whitelists in favor of isolated single-umlaut detection and PDF ground-truth word checks; `empty_page` skips visually blank source PDF pages (requires `--pdf`); `inline_math_displaced` removed the noisy `and/or + is/are` heuristic; `html_table_shape` exempts grouped `colspan >= 2` headers above populated rows.
+Check `privacy_check.residual_leaks` (and stderr `[WARNING]` if any private string remains) before opening a PR or Issue.
+
+---
+
+## 5. Rule Filtering & L1–L4 Generalization Governance
+
+```bash
+pdf-parse-guard rules --library precheck --status active --json
+pdf-parse-guard rules --library postcheck --action-class hard_page --genre stem_textbook
+```
+
+Follow `PATCH_LEDGER.md` when adding or editing rules:
+- **Prefer higher-reliability evidence tiers (L1–L4)**:
+  - **L1 (`output_heuristic`)**: local Markdown regex/word-lists (highest whack-a-mole risk).
+  - **L2 (`output_invariant`)**: structural conservation, HTML grid geometry, Unicode categories (`Co`/`Cc`), 3-gram overlap.
+  - **L3 (`pdf_protocol`)**: source PDF dictionary/encoding/draw-stream invariants & source-to-output cross-checks (e.g., ISO `Symbolic` + Latin encoding contradiction, `legacy_glyph_leak` `/Differences` intersection, `umlaut_gap` PDF ground-truth word check). **Require a single-variable counterfactual control test** (e.g., identical PDF with only `/ToUnicode` restored).
+  - **L4 (`visual_fallback`)**: honest boundary for silent swaps indistinguishable from PDF metadata (e.g., `Nonsymbolic` `/Grk` lying about `λ -> l`); route to visual/VLM review or `crop-blocks`.
+- **No book/publisher/path hardcoding** and **no blacklist whack-a-mole** (on a *second* word/suffix/unit exception patch, rewrite as an invariant, PDF ground-truth check, or `[rules.genre_disabled]`).
+- **Offline re-audit gate**: Re-run changed rules offline against saved real outputs in addition to paired positive/negative `pytest` tests.
+- **Engine preset notes**: MinerU `broken` layers escalate `dictionary` and `code_book` to `standard`/`ocr` (`disable_image_analysis = false`); healthy native `dictionary` stays on `flash`/`txt` and disables `inline_math_flattened`, `inline_math_displaced`, and `umlaut_gap` by default.
