@@ -178,6 +178,21 @@ def test_export_contribution_sanitizes_private_metadata(tmp_path: Path, capsys: 
     assert out_md.is_file() and "## Community Rule / Profile Contribution" in out_md.read_text(encoding="utf-8")
 
 
+def test_check_bundle_privacy_clean_ignores_json_escaped_newlines() -> None:
+    benign = {
+        "custom_profile_toml": "# summary:\n\n[mineru.broken_genres.code_book]\ntier = \"standard\"\n",
+        "notes": "Key findings:\n# item",
+    }
+    assert check_bundle_privacy_clean(benign) == []
+
+    leaky = {
+        "notes": r"Still mentions D:\PrivateFolder\book.txt and /home/alice/data",
+    }
+    leaks = check_bundle_privacy_clean(leaky)
+    assert any(item.startswith("windows_drive_path:") for item in leaks)
+    assert any(item.startswith("unix_home_path:") for item in leaks)
+
+
 def test_run_dry_run_and_subset_ocr_rerun_with_mock_runner(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
     pdf = _make_native_diff_pdf(tmp_path / "native_diff.pdf", with_tounicode=False)
     out_dry = tmp_path / "dry_out"

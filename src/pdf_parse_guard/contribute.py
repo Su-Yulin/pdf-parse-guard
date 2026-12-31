@@ -179,17 +179,29 @@ def build_contribution_markdown(bundle: dict[str, Any]) -> str:
     return "\n".join(lines).rstrip() + "\n"
 
 
+def _iter_strings(obj: Any):
+    """Yield every raw string value nested inside JSON-like containers."""
+    if isinstance(obj, str):
+        yield obj
+    elif isinstance(obj, dict):
+        for v in obj.values():
+            yield from _iter_strings(v)
+    elif isinstance(obj, (list, tuple)):
+        for item in obj:
+            yield from _iter_strings(item)
+
+
 def check_bundle_privacy_clean(bundle: dict[str, Any]) -> list[str]:
-    """Return any residual path/PDF filename leaks detected inside a serialized bundle."""
-    blob = json.dumps(bundle, ensure_ascii=False)
+    """Return any residual path/PDF filename leaks detected inside bundle string values."""
     leaks: list[str] = []
-    for pat, label in (
-        (_DRIVE_PATH_RE, "windows_drive_path"),
-        (_UNIX_HOME_RE, "unix_home_path"),
-        (_PDF_FILENAME_RE, "pdf_filename"),
-    ):
-        for m in pat.findall(blob):
-            leaks.append(f"{label}:{m}")
+    for text in _iter_strings(bundle):
+        for pat, label in (
+            (_DRIVE_PATH_RE, "windows_drive_path"),
+            (_UNIX_HOME_RE, "unix_home_path"),
+            (_PDF_FILENAME_RE, "pdf_filename"),
+        ):
+            for m in pat.findall(text):
+                leaks.append(f"{label}:{m}")
     return leaks
 
 
