@@ -37,14 +37,14 @@ def test_export_contribution_redacts_spaced_cjk_paths_and_book_titles() -> None:
                 "rule_id": "cand_pat_demo",
                 "kind": "pattern",
                 "pattern": "&gt;",
-                "note": r"Seen in D:\Personal Library\数学大类\My Secret Book Title (2020).pdf",
+                "note": r"Seen in D:\SampleLibrary\数学大类\My Secret Book Title (2020).pdf",
                 "source_books": ["My Secret Book Title"],
                 "evidence_pages": [12],
             }
         ],
     }
     notes = (
-        r"Tested against D:\Personal Library\数学大类\Sample Book One - Author.pdf "
+        r"Tested against D:\SampleLibrary\数学大类\Sample Book One - Author.pdf "
         r"and /home/alice/My Books/Second Title.pdf"
     )
     bundle = build_contribution_bundle(sec, notes=notes)

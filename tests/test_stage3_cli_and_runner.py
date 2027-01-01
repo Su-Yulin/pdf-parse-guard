@@ -157,7 +157,7 @@ def test_export_contribution_sanitizes_private_metadata(tmp_path: Path, capsys: 
                 "--profile",
                 str(prof_path),
                 "--notes",
-                r"Tested against D:\Personal Library\foo.pdf",
+                r"Tested against D:\SampleLibrary\foo.pdf",
                 "-o",
                 str(out_json),
                 "--md-out",
@@ -251,11 +251,11 @@ def test_crop_blocks_cli_replaces_only_broken_formula(tmp_path: Path, capsys: py
 
 
 def test_version_matches_and_cli_version_flag(capsys: pytest.CaptureFixture[str]) -> None:
-    assert pdf_parse_guard.__version__ == "0.3.0"
+    assert pdf_parse_guard.__version__ == "0.3.1"
     with pytest.raises(SystemExit) as exc:
         main(["--version"])
     assert exc.value.code == 0
-    assert "0.3.0" in capsys.readouterr().out
+    assert "0.3.1" in capsys.readouterr().out
 
 
 def test_run_mineru_zip_extraction_and_engine_bin(tmp_path: Path) -> None:

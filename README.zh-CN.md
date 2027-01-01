@@ -299,9 +299,10 @@ pdf-parse-guard loop init path/to/book.pdf --engine mineru --mode balanced --sta
 # 2. 有记忆抽样（自动排除已测页、随轮次错开窗口、预留随机探索名额）
 pdf-parse-guard sample path/to/book.pdf --state book_state.json --export-pdf round.pdf -o round_sample.json
 
-# 3. 外部引擎解析 + postcheck（可传 --page-no 记录真实页码），再记账并判断继续/收敛/熔断
+# 3. 外部引擎解析 + postcheck + 生成单页对照包供 VLM 逐页核验，再带防偷懒门禁记账并判断继续/收敛/熔断
 pdf-parse-guard postcheck path/to/parsed.md --pdf round.pdf --page-no 12 --engine mineru -o round_summary.json
-pdf-parse-guard loop record --state book_state.json --sample round_sample.json --summary round_summary.json --mode explore --bank mineru_bank.json
+pdf-parse-guard prepare-review round.pdf --md path/to/parsed.md --sample round_sample.json -o ./review
+pdf-parse-guard loop record --state book_state.json --sample round_sample.json --summary round_summary.json --vlm-review ./review/review_manifest.json --require-vlm-review --mode explore --bank mineru_bank.json
 
 # 4. 辅助引擎参数微调建议（加 --optimize-speed 可在 0 WARN 后向下试探更快档位）
 pdf-parse-guard param-tune --state book_state.json

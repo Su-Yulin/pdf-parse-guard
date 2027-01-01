@@ -283,9 +283,10 @@ pdf-parse-guard loop init path/to/book.pdf --engine mineru --mode balanced --sta
 # 2. Sample unseen pages (auto-excludes seen_pages, shifts window per round, optional random slots)
 pdf-parse-guard sample path/to/book.pdf --state book_state.json --export-pdf round.pdf -o round_sample.json
 
-# 3. Parse externally + run postcheck (optional --page-no preserves source page number), then record
+# 3. Parse externally, run postcheck, prepare side-by-side PNGs + clean MD for VLM review, then record with anti-shortcut gate
 pdf-parse-guard postcheck path/to/parsed.md --pdf round.pdf --page-no 12 --engine mineru -o round_summary.json
-pdf-parse-guard loop record --state book_state.json --sample round_sample.json --summary round_summary.json --mode explore --bank mineru_bank.json
+pdf-parse-guard prepare-review round.pdf --md path/to/parsed.md --sample round_sample.json -o ./review
+pdf-parse-guard loop record --state book_state.json --sample round_sample.json --summary round_summary.json --vlm-review ./review/review_manifest.json --require-vlm-review --mode explore --bank mineru_bank.json
 
 # 4. Get next guided parameter trial (--optimize-speed probes one faster step after 0 WARN)
 pdf-parse-guard param-tune --state book_state.json
