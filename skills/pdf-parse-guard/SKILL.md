@@ -1,9 +1,9 @@
 ---
 name: pdf-parse-guard
 description: Catch silent PDF parsing errors in Docling and MinerU before and after converting textbooks, handbooks, slides, or dictionaries to Markdown for LLMs and RAG. Use when a user wants to classify/precheck PDF font health, get engine-specific presets, run single-engine bad-page OCR reruns, spot-check risky pages, postcheck or compare Docling/MinerU Markdown outputs, crop confirmed broken blocks, run two-stage VLM-driven rule generalization (per-document cache -> secondary library), run multi-round adaptive loops and cross-book maintenance, or export sanitized contribution bundles. Do NOT use for ordinary "read or summarize this PDF" requests unrelated to Docling/MinerU parsing quality.
-version: 0.3.0
+version: 0.3.1
 license: MIT
-compatibility: Python 3.10+ (pypdf, pypdfium2, latex2mathml, markdown-it-py; optional Pillow for PNG rendering in crop-blocks/fallback_crop). Core precheck, classify, run (--dry-run), sample, postcheck, crop-blocks (--dry-run), compare-reports, rules, loop, param-tune, generalize, maintain, and export-contribution require no Docling/MinerU or heavy model dependencies.
+compatibility: Python 3.10+ (pypdf, pypdfium2, latex2mathml, markdown-it-py; optional Pillow for PNG rendering in prepare-review and crop-blocks/fallback_crop). Core precheck, classify, run (--dry-run), sample, postcheck, prepare-review, crop-blocks (--dry-run), compare-reports, rules, loop, param-tune, generalize, maintain, and export-contribution require no Docling/MinerU or heavy model dependencies.
 metadata:
   author: Su-Yulin
   repository: https://github.com/Su-Yulin/pdf-parse-guard
@@ -73,7 +73,7 @@ Chain classification, precheck routing, native parse, and same-engine subset OCR
 pdf-parse-guard run path/to/book.pdf --engine docling -o ./out --dry-run
 ```
 
-Remove `--dry-run` to invoke the installed external parser CLI (`docling` or `mineru-kit`). Optional flags: `--config`, `--lang`, `--layer`, `--genre`, `--max-ocr-ratio 0.40` (escalates to full OCR when triggered pages exceed ratio), `--json`.
+Remove `--dry-run` to invoke the installed external parser CLI (`docling` or `mineru-kit`). Optional flags: `--engine-bin`, `--config`, `--lang`, `--layer`, `--genre`, `--max-ocr-ratio 0.40` (escalates to full OCR when triggered pages exceed ratio), `--json`.
 
 ### 3. Sample, Postcheck & Compare (`sample`, `postcheck`, `compare-reports`)
 
@@ -143,4 +143,5 @@ Never run multi-step or multi-round workflows silently. **Match the user's langu
 - Flattened inline math in Docling (`∫`, `∑`, `∏`, `√` outside `$...$`) is flagged by `inline_math_flattened`, **not** auto-rewritten to LaTeX.
 - Subtle OCR look-alike confusions (e.g., subscript `0` vs `o`) and slight scan-tilt row-shifts are **not** guaranteed to be auto-caught; visually verify `scanned_page` notices.
 - Synthetic `pytest` tests validate rule logic only — they are not real-world accuracy benchmarks.
-- No cross-engine auto-routing in `v0.3.0`; Docling and MinerU tracks stay strictly separated.
+- Docling `--enrich-code` can silently collapse CJK-commented code blocks into pure ASCII gibberish (zero `U+FFFD`); `code_garble` now flags these as `hard_block`, and MinerU `basic/txt` (or disabling `--enrich-code`) is preferred for Chinese code books.
+- No cross-engine auto-routing in `v0.3.x`; Docling and MinerU tracks stay strictly separated.

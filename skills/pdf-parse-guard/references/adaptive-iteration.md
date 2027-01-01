@@ -1,4 +1,4 @@
-# Adaptive Iteration, Two-Stage Generalization & Maintenance (`v0.3.0`)
+# Adaptive Iteration, Two-Stage Generalization & Maintenance (`v0.3.1`)
 
 Use this reference for **VLM-driven rule growth (`generalize`)**, **multi-round single-book loops (`loop` / `param-tune`)**, **cross-book maintenance (`maintain`)**, and **community flywheel exports (`export-contribution`)**.
 
@@ -156,7 +156,7 @@ Buckets `preset_conflict` by `(engine, genre, layer)` so cross-layer differences
 ### Rule governance & generalization audit
 
 ```bash
-pdf-parse-guard maintain rules ./states/ --ledger local_ledger.json --config my_profile.toml --now --json
+pdf-parse-guard maintain rules ./states/ --ledger local_ledger.json --secondary local_rules.json --config my_profile.toml --now --json
 ```
 
 - Soft reminder triggers at `[governance].generalize_threshold = 3` (set `0` to disable).

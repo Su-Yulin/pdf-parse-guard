@@ -12,7 +12,7 @@ Both the `crop-blocks` CLI and the underlying `pdf_parse_guard.fallback_crop` mo
 
 | Mode | Behavior |
 | --- | --- |
-| **`auto` (default)** | Replaces a block **only** when element-level defect signals trigger (formula: undecoded marker, PUA/replacement chars, `\intertext`, runaway loops, spaced-out single letters, MathML compile failure; table: `rowspan`/`colspan > 50`, column mismatch, single-column prose collapse, garbled chars; code: unescaped `&lt;`/`&gt;`/`&amp;` or replacement chars). Healthy large equations stay untouched. |
+| **`auto` (default)** | Replaces a block **only** when element-level defect signals trigger (formula: undecoded marker, PUA/replacement chars, `\intertext`, runaway loops, spaced-out single letters, MathML compile failure; table: `rowspan`/`colspan > 50`, column mismatch, single-column prose collapse, garbled chars; code: unescaped `&lt;`/`&gt;`/`&amp;`, replacement chars, or structural `code_garble` ASCII-noise collapse, skipping diagram DSLs like Mermaid). Healthy large equations stay untouched. |
 | **`strict`** | Adds geometric size thresholds for large display equations on top of `auto`. |
 | **`off`** | Disables image-crop fallback. |
 
@@ -59,7 +59,7 @@ if reason:
             page_md = page_md[:span[0]] + repl + page_md[span[1]:]
 ```
 
-*(Also exposed for standalone checks: `table_defect_reason(text, max_span=50)` and `code_defect_reason(text)`.)*
+*(Also exposed for standalone checks: `table_defect_reason(text, max_span=50)` and `code_defect_reason(text, lang="")`.)*
 
 ---
 
